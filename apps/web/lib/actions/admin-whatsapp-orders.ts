@@ -28,7 +28,7 @@ export type WhatsAppOrderLookupState = { product?: WhatsAppOrderProductLookup; e
 function slugFromPastedLink(input: string): string {
   const trimmed = input.trim();
   const urlMatch = trimmed.match(/\/products\/([a-z0-9-]+)/i);
-  if (urlMatch) return urlMatch[1];
+  if (urlMatch?.[1]) return urlMatch[1];
   // No "/products/" in what was pasted — treat it as a bare slug, taking
   // only the leading run of slug characters in case other text follows it.
   const bareMatch = trimmed.match(/^[a-z0-9-]+/i);
