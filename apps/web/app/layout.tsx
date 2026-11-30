@@ -77,6 +77,15 @@ export const metadata: Metadata = {
     index: true,
     follow: true,
   },
+  // Proves domain ownership in Meta Business Settings (Brand Safety >
+  // Domains) for more reliable ad-event attribution. A static tag with no
+  // tracking of its own, so it's safe to render for every visitor
+  // regardless of cookie consent — it carries no personal data.
+  verification: {
+    other: {
+      'facebook-domain-verification': '4l8hpgdf9efcdok2axe5fzynjgdfxn',
+    },
+  },
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
