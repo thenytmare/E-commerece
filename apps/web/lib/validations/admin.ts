@@ -1,3 +1,4 @@
+import { buildWhatsAppLink } from '@repo/utils';
 import { z } from 'zod';
 
 /**
@@ -128,7 +129,13 @@ export const storeSettingsSchema = z.object({
   address: optionalText,
   currency: z.string().trim().min(3, 'Currency code is required'),
   whatsappNumber: optionalText,
-});
+  orderingMode: z.enum(['checkout', 'whatsapp']).default('checkout'),
+}).refine(
+  ({ orderingMode, whatsappNumber, phone }) =>
+    orderingMode !== 'whatsapp' || (/^\+?[\d\s()-]+$/.test(whatsappNumber ?? phone) &&
+      /^\/[1-9]\d{6,14}$/.test(new URL(buildWhatsAppLink(whatsappNumber ?? phone)).pathname)),
+  { path: ['whatsappNumber'], message: 'Enter a valid WhatsApp number to enable WhatsApp ordering.' }
+);
 
 export const paymentSettingsSchema = z
   .object({

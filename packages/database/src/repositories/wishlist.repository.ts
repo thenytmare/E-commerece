@@ -14,8 +14,20 @@ const wishlistInclude = {
         take: 1,
         select: { id: true, price: true, compareAtPrice: true },
       },
+      // Only the default variant is loaded above, so the saved-items grid
+      // cannot otherwise tell a one-option product from one where the shopper
+      // still has to pick a colour or size. In WhatsApp ordering mode that
+      // decides whether the card opens a chat or sends them to the product
+      // page to choose first.
+      _count: { select: { variants: true } },
     },
   },
+  // The exact variant this row was saved under, which is not always the
+  // default one: saving a product and saving one particular colour of it are
+  // different entries (see `add`). Without this the saved page showed the
+  // default variant's price and left the colour out of the WhatsApp message,
+  // so a shopper who saved the black one was quoted for a different variant.
+  variant: { select: { id: true, price: true, attributes: true } },
 } satisfies Prisma.WishlistItemInclude;
 
 export type WishlistEntry = Prisma.WishlistItemGetPayload<{ include: typeof wishlistInclude }>;

@@ -1,6 +1,7 @@
 import { ProductCardActions } from '@/components/catalog/ProductCardActions';
 import { ProductImage } from '@/components/catalog/product-image';
 import { formatPrice, toNumber } from '@/lib/format';
+import { variantLabel } from '@/lib/variant-label';
 import type { ProductListItem } from '@repo/database';
 import { Text } from '@repo/ui';
 import Link from 'next/link';
@@ -10,22 +11,35 @@ interface ProductCardProps {
   priority?: boolean;
   /** Is it on the signed-in shopper's saved list? */
   saved?: boolean;
+  flashSalePrice?: number | null;
   whatsappNumber: string;
+  whatsappOrdering: boolean;
   storeName: string;
   /** Full address of the site, for the product link in WhatsApp messages. */
   siteUrl: string;
 }
 
-export function ProductCard({ product, priority, saved = false, whatsappNumber, storeName, siteUrl }: ProductCardProps) {
+export function ProductCard({
+  product,
+  priority,
+  saved = false,
+  flashSalePrice = null,
+  whatsappNumber,
+  whatsappOrdering,
+  storeName,
+  siteUrl,
+}: ProductCardProps) {
   const defaultVariant = product.variants[0];
-  const price = defaultVariant?.price ?? product.basePrice;
-  const compareAt = defaultVariant?.compareAtPrice ?? product.compareAtPrice;
+  const listPrice = toNumber(defaultVariant?.price ?? product.basePrice);
+  const onFlashSale = typeof flashSalePrice === 'number' && flashSalePrice < listPrice;
+  const price = onFlashSale ? flashSalePrice : listPrice;
+  const compareAt = onFlashSale ? listPrice : (defaultVariant?.compareAtPrice ?? product.compareAtPrice);
   const featuredImage = product.images[0];
 
   // Stock status on the card itself, so a shopper doesn't click through only
   // to find the product is sold out.
   const inventory = defaultVariant?.inventory;
-  const available = inventory ? inventory.quantity - inventory.reserved : null;
+  const available = !whatsappOrdering && inventory ? inventory.quantity - inventory.reserved : null;
   const isSoldOut = available !== null && available <= 0;
   const isLowStock = available !== null && available > 0 && available <= 5;
 
@@ -69,7 +83,10 @@ export function ProductCard({ product, priority, saved = false, whatsappNumber, 
         productId={product.id}
         productSlug={product.slug}
         productName={product.name}
+        price={toNumber(price)}
         priceText={formatPrice(price)}
+        whatsappOrdering={whatsappOrdering}
+        variantDescription={variantLabel(defaultVariant?.attributes)}
         variantId={defaultVariant?.id ?? null}
         hasOptions={product._count.variants > 1}
         soldOut={isSoldOut}

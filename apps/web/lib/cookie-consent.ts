@@ -4,7 +4,9 @@
  * has to import the other.
  */
 
-export const COOKIE_CONSENT_KEY = 'cookie-consent';
+import { META_CONSENT_VERSION } from '@repo/config/meta-consent';
+export { META_CONSENT_VERSION };
+export const COOKIE_CONSENT_KEY = `cookie-consent:${META_CONSENT_VERSION}`;
 
 /** Dispatched on `window` whenever the visitor makes a choice, so listeners
  * in the same tab can react immediately — a `storage` event only fires in

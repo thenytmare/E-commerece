@@ -5,7 +5,7 @@ import { shippingFor, type DeliveryZone } from '@repo/config/delivery';
 import { CheckoutForm } from './checkout-form';
 import { CheckoutSummary, type CheckoutSummaryLine } from './checkout-summary';
 import type { Address } from '@repo/database';
-import { trackInitiateCheckout } from '@/lib/meta-pixel-events';
+import { trackInitiateCheckout, trackVisiblePageOnce } from '@/lib/meta-pixel-events';
 
 export interface AppliedCoupon {
   code: string;
@@ -55,11 +55,11 @@ export function CheckoutClient({
 
   // Once per visit to the checkout page, not once per field filled in.
   useEffect(() => {
-    trackInitiateCheckout({
-      contentIds: lines.map((line) => line.id),
+    return trackVisiblePageOnce(() => trackInitiateCheckout({
+      contentIds: lines.map((line) => line.productId),
       value: subtotal,
       numItems: itemCount,
-    });
+    }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

@@ -37,6 +37,8 @@ function providerLabel(provider: string): string {
       return 'Card';
     case 'CASH_ON_DELIVERY':
       return 'Cash on Delivery';
+    case 'WHATSAPP_MANUAL':
+      return 'WhatsApp order';
     default:
       return provider;
   }

@@ -8,15 +8,10 @@ import { ValidationSummary } from '@/components/admin/forms/ValidationSummary';
 import { updateStoreSettingsAction } from '@/lib/actions/admin-settings';
 import { useRouter } from 'next/navigation';
 import { usePermissions } from '@/lib/hooks/use-permissions';
+import type { StoreSettings } from '@/lib/store';
 
 type Props = {
-  settings: {
-    name: string;
-    phone: string;
-    email: string;
-    address: string;
-    currency: string;
-  };
+  settings: StoreSettings;
 };
 
 export function StoreSettingsForm({ settings }: Props) {
@@ -34,10 +29,11 @@ export function StoreSettingsForm({ settings }: Props) {
     setSuccessMessage(null);
 
     const formData = new FormData(e.currentTarget);
+    formData.set('revision', settings.revision ?? '');
     const res = await updateStoreSettingsAction(null, formData);
 
     if (res.error) {
-      setError(res.error);
+      setError(res.fieldErrors?.whatsappNumber ?? res.error);
     } else {
       setSuccessMessage('Settings saved successfully.');
       router.refresh();
@@ -74,7 +70,7 @@ export function StoreSettingsForm({ settings }: Props) {
           </FormField>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <FormField id="phone" label="Phone Number" required description="Used for WhatsApp inquiries and contact.">
+            <FormField id="phone" label="Phone Number" required description="Used for store contact.">
               <input
                 type="text"
                 id="phone"
@@ -121,6 +117,30 @@ export function StoreSettingsForm({ settings }: Props) {
               <option value="EUR">EUR (Euro)</option>
               <option value="GBP">GBP (British Pound)</option>
             </select>
+          </FormField>
+        </div>
+      </FormSection>
+      <FormSection title="Storefront Ordering">
+        <div className="grid gap-6 md:grid-cols-2">
+          <FormField id="orderingMode" label="Order Method" description="Choose how customers place new orders.">
+            <select
+              id="orderingMode"
+              name="orderingMode"
+              defaultValue={settings.orderingMode}
+              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+            >
+              <option value="checkout">Website checkout</option>
+              <option value="whatsapp">WhatsApp ordering</option>
+            </select>
+          </FormField>
+          <FormField id="whatsappNumber" label="WhatsApp Number" description="Leave blank to use the store phone number.">
+            <input
+              type="tel"
+              id="whatsappNumber"
+              name="whatsappNumber"
+              defaultValue={settings.dedicatedWhatsAppNumber ?? ''}
+              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+            />
           </FormField>
         </div>
       </FormSection>

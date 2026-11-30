@@ -1,3 +1,4 @@
+import { META_CONSENT_VERSION } from '@repo/config/meta-consent';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { BaseRepository } from './base.repository';
 
@@ -80,7 +81,19 @@ export async function enqueueJob(db: Db, input: EnqueueInput): Promise<boolean> 
   return result.count === 1;
 }
 
-/** Queue several jobs in one statement. Duplicate keys are skipped. Returns how many were added. */
+/** Queue only paid orders with consent to the current matching notice. */
+export async function queuePaidPurchase(tx: Prisma.TransactionClient, orderId: string, paidAt: Date) {
+  const consent = await tx.orderAttribution.findUnique({ where: { orderId }, select: { metaTrackingConsent: true, consentVersion: true } });
+  if (consent?.metaTrackingConsent && consent.consentVersion === META_CONSENT_VERSION) {
+    await enqueueJob(tx, {
+      type: 'meta.purchase',
+      uniqueKey: `meta.purchase:${orderId}`,
+      payload: { orderId, paidAt: paidAt.toISOString() },
+    });
+  }
+}
+
+/** Queue several jobs in one statement. Duplicate keys are skipped. */
 export async function enqueueJobs(db: Db, inputs: EnqueueInput[]): Promise<number> {
   if (inputs.length === 0) return 0;
   const now = new Date();

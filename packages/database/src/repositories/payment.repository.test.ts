@@ -25,6 +25,8 @@ function makeDb() {
     });
 
   const db = {
+    orderAttribution: { findUnique: vi.fn().mockResolvedValue({ metaTrackingConsent: true, consentVersion: 'meta-matching-v1' }) },
+    job: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
     payment: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const row = payments.get(where.id);
@@ -149,6 +151,7 @@ describe('PaymentRepository', () => {
   it('two simultaneous completePayment calls confirm the order once', async () => {
     seed(ctx, 'PENDING');
     await Promise.all([repo.completePayment('pay-1', 'r1'), repo.completePayment('pay-1', 'r1')]);
+    expect(ctx.db.job.createMany).toHaveBeenCalledTimes(1);
     expect(ctx.history).toHaveLength(1);
     expect(ctx.audit).toHaveLength(0);
   });
@@ -265,24 +268,28 @@ describe('PaymentRepository', () => {
   // Manual M-Pesa: staff confirming a submitted code settles it like any other
   // callback, so completePayment must claim AWAITING_CONFIRMATION too.
   it('completePayment confirms an AWAITING_CONFIRMATION manual payment', async () => {
-    seed(ctx, 'AWAITING_CONFIRMATION', 'PENDING', { provider: 'MANUAL_MPESA' });
-    await repo.completePayment('pay-1');
+    seed(ctx, 'AWAITING_CONFIRMATION', 'PENDING', { provider: 'MANUAL_MPESA', receiptNumber: 'REVIEWED' });
+    await expect(repo.completePayment('pay-1', undefined, undefined, { review: { code: 'REPLACED', actorId: 'admin' } })).rejects.toThrow('changed');
+    expect(ctx.db.job.createMany).not.toHaveBeenCalled();
+    await repo.completePayment('pay-1', undefined, undefined, { review: { code: 'REVIEWED', actorId: 'admin' } });
+    expect(ctx.db.job.createMany).toHaveBeenCalledTimes(1);
+    expect(ctx.audit[0]?.actorId).toBe('admin');
     expect(ctx.payments.get('pay-1')?.status).toBe('COMPLETED');
     expect(ctx.orders.get('order-1')?.status).toBe('CONFIRMED');
     expect(ctx.history).toHaveLength(1);
   });
 
   it('rejectManualMpesaPayment marks an awaiting submission FAILED and leaves the order pending', async () => {
-    seed(ctx, 'AWAITING_CONFIRMATION', 'PENDING', { provider: 'MANUAL_MPESA' });
-    await repo.rejectManualMpesaPayment('pay-1', 'Code not found');
+    seed(ctx, 'AWAITING_CONFIRMATION', 'PENDING', { provider: 'MANUAL_MPESA', receiptNumber: 'REVIEWED' });
+    await repo.rejectManualMpesaPayment('pay-1', 'Code not found', 'REVIEWED');
     expect(ctx.payments.get('pay-1')).toMatchObject({ status: 'FAILED', failureReason: 'Code not found' });
     expect(ctx.orders.get('order-1')?.status).toBe('PENDING');
   });
 
   // A reject must never undo a payment a parallel confirm already settled.
   it('rejectManualMpesaPayment never downgrades a COMPLETED payment', async () => {
-    seed(ctx, 'COMPLETED', 'CONFIRMED', { provider: 'MANUAL_MPESA' });
-    await repo.rejectManualMpesaPayment('pay-1', 'Code not found');
+    seed(ctx, 'COMPLETED', 'CONFIRMED', { provider: 'MANUAL_MPESA', receiptNumber: 'REVIEWED' });
+    await expect(repo.rejectManualMpesaPayment('pay-1', 'Code not found', 'REVIEWED')).rejects.toThrow('changed');
     expect(ctx.payments.get('pay-1')?.status).toBe('COMPLETED');
   });
 

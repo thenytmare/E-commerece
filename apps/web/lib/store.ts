@@ -8,6 +8,9 @@ export type StoreSettings = {
   address: string;
   currency: string;
   whatsappNumber: string;
+  dedicatedWhatsAppNumber?: string;
+  revision?: string;
+  orderingMode: 'checkout' | 'whatsapp';
 };
 
 // Storefront layout, header, footer, and several pages each read store
@@ -23,6 +26,9 @@ export const getStoreSettings = cache(async (): Promise<StoreSettings> => {
     email: String(value?.email ?? 'hello@primeaccessorieskenya.co.ke'),
     address: String(value?.address ?? 'Nairobi, Kenya'),
     currency: String(value?.currency ?? 'KES'),
-    whatsappNumber: String(value?.whatsappNumber ?? value?.phone ?? '254700000000').replace(/[^0-9+]/g, ''),
+    revision: String(value?.revision ?? ''),
+    dedicatedWhatsAppNumber: String(value?.whatsappNumber ?? ''),
+    whatsappNumber: String(value?.whatsappNumber || value?.phone || '254700000000').replace(/[^0-9+]/g, ''),
+    orderingMode: value?.orderingMode === 'whatsapp' ? 'whatsapp' : 'checkout',
   };
 });

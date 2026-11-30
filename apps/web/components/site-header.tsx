@@ -1,3 +1,5 @@
+import { createRepositories } from '@repo/database';
+import { readGuestOrderNumbers } from '@/lib/guest-orders';
 import { auth } from '@/auth';
 import { resolveCart } from '@/lib/cart';
 import { canAccessAdmin } from '@/lib/auth/rbac';
@@ -6,6 +8,7 @@ import { AccountMenu } from '@/components/account-menu';
 import { CategoryMenu } from '@/components/catalog/category-menu';
 import { getCachedCategoryCards } from '@/lib/catalog-cache';
 import { getThemeChoice } from '@/lib/theme-server';
+import { getStoreSettings } from '@/lib/store';
 import { ThemeMenu } from '@/components/theme/theme-menu';
 import { Badge, Button, Container } from '@repo/ui';
 import { Search, ShoppingCart } from 'lucide-react';
@@ -14,7 +17,12 @@ import Link from 'next/link';
 
 export async function SiteHeader() {
   const session = await auth();
-  const { itemCount } = await resolveCart();
+  const showCart = (await getStoreSettings()).orderingMode === 'checkout';
+  const { cart, itemCount } = await resolveCart();
+  const pendingOrders = showCart ? [] : await createRepositories().order.findRecoverableCheckouts({
+    userId: session?.user?.id, guestOrderNumbers: await readGuestOrderNumbers(), cartId: cart?.id,
+    pendingOnly: true,
+  });
   const isStaff = session?.user ? canAccessAdmin(session.user.roles) : false;
   const theme = await getThemeChoice();
   // Cached and shared with the homepage cards; a failure must not break the header.
@@ -59,19 +67,20 @@ export async function SiteHeader() {
           <Button variant="ghost" size="sm" asChild className="hidden md:inline-flex">
             <Link href="/products">Products</Link>
           </Button>
-          <Button variant="ghost" size="sm" asChild className="relative h-11 min-w-11 sm:h-9">
-            <Link href="/cart" aria-label={itemCount > 0 ? `Cart, ${itemCount} ${itemCount === 1 ? 'item' : 'items'}` : 'Cart'}>
-              {/* Icon on phones, word from tablet width up. */}
-              <ShoppingCart className="h-5 w-5 sm:hidden" aria-hidden="true" />
-              <span className="hidden sm:inline">Cart</span>
-              {/* The count sits on the corner, so it never makes the header wider. */}
-              {itemCount > 0 ? (
-                <Badge className="pointer-events-none absolute -right-0.5 top-0.5 h-5 min-w-5 justify-center px-1 py-0 text-xs leading-none sm:-right-2 sm:-top-1.5">
-                  {itemCount > 99 ? '99+' : itemCount}
-                </Badge>
-              ) : null}
-            </Link>
-          </Button>
+          {pendingOrders.length > 0 && <Link className="text-sm font-medium underline" href="/cart">Resume payment</Link>}
+          {showCart && (
+            <Button variant="ghost" size="sm" asChild className="relative h-11 min-w-11 sm:h-9">
+              <Link href="/cart" aria-label={itemCount > 0 ? `Cart, ${itemCount} ${itemCount === 1 ? 'item' : 'items'}` : 'Cart'}>
+                <ShoppingCart className="h-5 w-5 sm:hidden" aria-hidden="true" />
+                <span className="hidden sm:inline">Cart</span>
+                {itemCount > 0 ? (
+                  <Badge className="pointer-events-none absolute -right-0.5 top-0.5 h-5 min-w-5 justify-center px-1 py-0 text-xs leading-none sm:-right-2 sm:-top-1.5">
+                    {itemCount > 99 ? '99+' : itemCount}
+                  </Badge>
+                ) : null}
+              </Link>
+            </Button>
+          )}
           <ThemeMenu initialTheme={theme} />
           {session?.user ? (
             <>

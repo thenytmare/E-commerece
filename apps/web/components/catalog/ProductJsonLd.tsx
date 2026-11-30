@@ -27,7 +27,7 @@ export function ProductJsonLd({
   category?: string | null;
   images: string[];
   price: number;
-  inStock: boolean;
+  inStock?: boolean;
   url: string;
   ratingValue?: number | null;
   reviewCount?: number;
@@ -46,9 +46,9 @@ export function ProductJsonLd({
       url,
       priceCurrency: DEFAULT_CURRENCY,
       price: price.toFixed(2),
-      availability: inStock
-        ? 'https://schema.org/InStock'
-        : 'https://schema.org/OutOfStock',
+      ...(typeof inStock === 'boolean' && {
+        availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+      }),
     },
     // Only emitted when real reviews exist — inventing an aggregate rating is
     // both dishonest and a structured-data policy violation.

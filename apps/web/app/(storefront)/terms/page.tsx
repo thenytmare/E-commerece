@@ -28,7 +28,7 @@ export default async function TermsPage() {
         <h2>Pricing</h2>
         <p>
           All prices are in Kenyan Shillings and include applicable taxes. Delivery is charged
-          separately and shown at checkout. We may change prices at any time, but never after your
+          separately and {store.orderingMode === 'whatsapp' ? 'confirmed on WhatsApp' : 'shown at checkout'}. We may change prices at any time, but never after your
           order is confirmed.
         </p>
       </section>
@@ -37,7 +37,10 @@ export default async function TermsPage() {
         <h2>Payment</h2>
         <p>
           We accept M-Pesa, and cash on delivery in Nairobi. An M-Pesa order is only confirmed once
-          payment has cleared. Stock is held for you while payment is being completed.
+          payment has cleared.{' '}
+          {store.orderingMode === 'whatsapp'
+            ? 'Confirm availability on WhatsApp before paying.'
+            : 'Stock is held for you while payment is being completed.'}
         </p>
       </section>
 

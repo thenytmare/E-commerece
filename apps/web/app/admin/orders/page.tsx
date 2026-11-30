@@ -3,6 +3,7 @@ import { requirePermission } from '@/lib/actions/auth';
 import { serializeDecimals } from '@/lib/serialize';
 import { AdminPage } from '@/components/admin/ui/AdminPage';
 import { OrdersListClient } from './OrdersListClient';
+import Link from 'next/link';
 
 export const metadata = { title: 'Orders | Admin' };
 
@@ -42,6 +43,14 @@ export default async function AdminOrdersPage({
     <AdminPage
       title="Orders"
       description="Manage customer orders, track fulfillment status, and execute cancellations."
+      actions={
+        <Link
+          href="/admin/orders/whatsapp/new"
+          className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+        >
+          Log a WhatsApp sale
+        </Link>
+      }
     >
       {/* Serialized because OrdersListClient is a Client Component and every
           money column comes back from Prisma as Decimal. */}

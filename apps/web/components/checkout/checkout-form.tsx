@@ -4,7 +4,9 @@ import { placeOrderAction, type CheckoutActionState } from '@/lib/actions/checko
 import { validateCouponAction } from '@/lib/actions/coupon';
 import type { Address } from '@repo/database';
 import { Button, Input, Text } from '@repo/ui';
-import { useActionState, useState } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
+import { readConsentedAttribution } from '@/lib/attribution';
+import { COOKIE_CONSENT_EVENT, META_CONSENT_VERSION, hasTrackingConsent } from '@/lib/cookie-consent';
 import type { AppliedCoupon, DeliveryChoice } from './CheckoutClient';
 import { DeliveryOptions } from './delivery-options';
 import { isCashOnDeliveryAvailable } from '@repo/config/delivery';
@@ -42,6 +44,32 @@ export function CheckoutForm({
   const [couponInput, setCouponInput] = useState('');
   const [couponError, setCouponError] = useState<string | null>(null);
   const [checkingCoupon, setCheckingCoupon] = useState(false);
+  const attributionInputRef = useRef<HTMLInputElement>(null);
+  const metaTrackingConsentInputRef = useRef<HTMLInputElement>(null);
+
+  const syncAttributionInput = () => {
+    const trackingConsent = hasTrackingConsent();
+    if (metaTrackingConsentInputRef.current) {
+      metaTrackingConsentInputRef.current.value = trackingConsent ? META_CONSENT_VERSION : 'false';
+    }
+    if (!attributionInputRef.current) return;
+    const payload = readConsentedAttribution(
+      typeof document !== 'undefined' ? document.cookie : '',
+      typeof window !== 'undefined' ? window.sessionStorage : null,
+      trackingConsent
+    );
+    attributionInputRef.current.value = payload ? JSON.stringify(payload) : '';
+  };
+
+  useEffect(() => {
+    syncAttributionInput();
+    window.addEventListener('storage', syncAttributionInput);
+    window.addEventListener(COOKIE_CONSENT_EVENT, syncAttributionInput);
+    return () => {
+      window.removeEventListener('storage', syncAttributionInput);
+      window.removeEventListener(COOKIE_CONSENT_EVENT, syncAttributionInput);
+    };
+  }, []);
 
   const zone = delivery.zone;
   const isPickup = zone === 'PICKUP';
@@ -75,7 +103,9 @@ export function CheckoutForm({
   };
 
   return (
-    <form action={action} className="order-2 space-y-8 lg:order-none">
+    <form action={action} onSubmit={syncAttributionInput} className="order-2 space-y-8 lg:order-none">
+      <input ref={attributionInputRef} type="hidden" name="attribution" defaultValue="" />
+      <input ref={metaTrackingConsentInputRef} type="hidden" name="metaTrackingConsent" defaultValue="false" />
       {isGuest ? (
         <div className="border-border bg-card rounded-xl border p-6">
           <Text className="mb-1 font-semibold">Contact</Text>

@@ -35,6 +35,21 @@ export class SiteSettingRepository extends BaseRepository {
     `;
   }
 
+  async saveStore(expectedRevision: string, changes: Record<string, string>, revision: string) {
+    const current = await this.findByKey('store');
+    const previous = (current?.value ?? {}) as Record<string, Prisma.InputJsonValue>;
+    if ((previous.revision ?? '') !== expectedRevision) return false;
+    const value = { ...previous, ...changes, revision };
+    if (!current) {
+      const inserted = await this.db.siteSetting.createMany({ data: [{ key: 'store', value }], skipDuplicates: true });
+      return inserted.count === 1;
+    }
+    const updated = await this.db.siteSetting.updateMany({
+      where: { id: current.id, value: { equals: previous } }, data: { value },
+    });
+    return updated.count === 1;
+  }
+
   async upsert(key: string, value: Prisma.InputJsonValue) {
     return this.db.siteSetting.upsert({
       where: { key },

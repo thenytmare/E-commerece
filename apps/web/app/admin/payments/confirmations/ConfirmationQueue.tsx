@@ -41,7 +41,7 @@ function PaymentRow({ payment }: { payment: PendingManualPayment }) {
   const confirm = () => {
     setError(null);
     startTransition(async () => {
-      const res = await confirmManualPaymentAction(payment.id);
+      const res = await confirmManualPaymentAction(payment.id, payment.code);
       if (res.error) setError(res.error);
       else router.refresh();
     });
@@ -50,7 +50,7 @@ function PaymentRow({ payment }: { payment: PendingManualPayment }) {
   const reject = () => {
     setError(null);
     startTransition(async () => {
-      const res = await rejectManualPaymentAction(payment.id, reason);
+      const res = await rejectManualPaymentAction(payment.id, reason, payment.code);
       if (res.error) setError(res.error);
       else router.refresh();
     });

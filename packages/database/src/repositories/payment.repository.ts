@@ -1,5 +1,6 @@
 import type { Payment, PaymentProvider, PaymentStatus, Prisma } from '@prisma/client';
 import { Prisma as PrismaNamespace } from '@prisma/client';
+import { queuePaidPurchase } from './job.repository';
 import { BaseRepository } from './base.repository';
 
 export interface CreatePaymentInput {
@@ -224,18 +225,23 @@ export class PaymentRepository extends BaseRepository {
     paymentId: string,
     externalId?: string,
     metadata?: Prisma.InputJsonValue,
-    details?: { receiptNumber?: string; payerPhone?: string }
+    details?: { receiptNumber?: string; payerPhone?: string; review?: { code: string; actorId: string; ipAddress?: string }; simulated?: boolean }
   ): Promise<Payment> {
     return this.db.$transaction(async (tx) => {
       const current = await tx.payment.findUniqueOrThrow({ where: { id: paymentId } });
       await tx.$queryRaw`SELECT id FROM orders WHERE id = ${current.orderId} FOR UPDATE`;
+      const review = details?.review;
+      if (current.provider === 'MANUAL_MPESA' && !review?.code) throw new Error('Refresh the queue and verify the current receipt.');
+      const paidAt = new Date();
       const claimed = await tx.payment.updateMany({
         // AWAITING_CONFIRMATION is the manual-Paybill state: an admin verifying
         // the code calls this to settle it, exactly like an automated callback.
-        where: { id: paymentId, status: { in: ['PENDING', 'FAILED', 'AWAITING_CONFIRMATION'] } },
+        where: review
+          ? { id: paymentId, provider: 'MANUAL_MPESA', status: 'AWAITING_CONFIRMATION', receiptNumber: review.code }
+          : { id: paymentId, status: { in: ['PENDING', 'FAILED'] } },
         data: {
           status: 'COMPLETED',
-          paidAt: new Date(),
+          paidAt,
           failureReason: null,
           ...(details?.receiptNumber ? { receiptNumber: details.receiptNumber } : {}),
           ...(details?.payerPhone ? { payerPhone: details.payerPhone } : {}),
@@ -250,6 +256,7 @@ export class PaymentRepository extends BaseRepository {
       // that lost the race to another callback) is a no-op rather than a
       // second order confirmation.
       if (claimed.count === 0) {
+        if (review) throw new Error('This submission changed. Refresh the queue and verify the current receipt.');
         return payment;
       }
 
@@ -260,7 +267,16 @@ export class PaymentRepository extends BaseRepository {
         data: { status: 'CONFIRMED' },
       });
 
+      if (review) {
+        if (!confirmed.count) throw new Error('The order is no longer awaiting payment.');
+        await tx.auditLog.create({ data: {
+          actorId: review.actorId, ipAddress: review.ipAddress, action: 'payment.manual_confirmed',
+          entity: 'Payment', entityId: paymentId,
+          metadata: { orderId: payment.orderId, receiptNumber: review.code, amount: payment.amount.toNumber() },
+        } });
+      }
       if (confirmed.count === 1) {
+        if (!details?.simulated) await queuePaidPurchase(tx, payment.orderId, paidAt);
         await tx.orderStatusHistory.create({
           data: {
             orderId: payment.orderId,
@@ -455,11 +471,13 @@ export class PaymentRepository extends BaseRepository {
    * from AWAITING_CONFIRMATION to FAILED (conditional, so it can't un-settle a
    * confirmed payment); the order stays PENDING and the customer can resubmit.
    */
-  async rejectManualMpesaPayment(paymentId: string, reason: string): Promise<Payment> {
-    await this.db.payment.updateMany({
-      where: { id: paymentId, provider: 'MANUAL_MPESA', status: 'AWAITING_CONFIRMATION' },
+  async rejectManualMpesaPayment(paymentId: string, reason: string, code: string): Promise<Payment> {
+    if (!code) throw new Error('Refresh the queue and verify the current receipt.');
+    const changed = await this.db.payment.updateMany({
+      where: { id: paymentId, provider: 'MANUAL_MPESA', status: 'AWAITING_CONFIRMATION', receiptNumber: code },
       data: { status: 'FAILED', failureReason: reason },
     });
+    if (!changed.count) throw new Error('This submission changed. Refresh the queue.');
     return this.db.payment.findUniqueOrThrow({ where: { id: paymentId } });
   }
 

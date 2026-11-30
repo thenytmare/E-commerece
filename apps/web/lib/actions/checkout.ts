@@ -9,7 +9,9 @@ import { createRepositories } from '@repo/database';
 import { deliveryFeeFor, isCashOnDeliveryAvailable, isDeliveryZone } from '@repo/config';
 import { getPaymentSettings } from '@/lib/payment-settings';
 import { getStoreSettings } from '@/lib/store';
-import { reportPurchase } from '@/lib/meta-conversions-api';
+import { META_CONSENT_VERSION } from '@/lib/cookie-consent';
+import { parseAttributionJson } from '@/lib/attribution';
+import { getClientIp, getClientUserAgent } from '@/lib/request-context';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
@@ -25,6 +27,11 @@ export async function placeOrderAction(
   _prevState: CheckoutActionState | null,
   formData: FormData
 ): Promise<CheckoutActionState> {
+  const store = await getStoreSettings();
+  if (store.orderingMode === 'whatsapp') {
+    return { error: 'New orders are placed on WhatsApp. Visit a product page to confirm availability.' };
+  }
+
   // Checkout no longer requires an account. Requiring one is a well-known
   // cart-abandonment driver, and nothing about placing an order actually
   // needed a user record — Order.userId was already nullable.
@@ -81,7 +88,6 @@ export async function placeOrderAction(
     let city = formData.get('city');
     let street = formData.get('street');
     if (deliveryZone === 'PICKUP') {
-      const store = await getStoreSettings();
       county = 'Nairobi';
       city = 'Shop pickup';
       street = store.address;
@@ -128,6 +134,18 @@ export async function placeOrderAction(
   }
 
   const couponCode = String(formData.get('couponCode') ?? '').trim() || undefined;
+  const metaTrackingConsent = formData.get('metaTrackingConsent') === META_CONSENT_VERSION;
+  const consentedAttribution = metaTrackingConsent
+    ? parseAttributionJson(String(formData.get('attribution') ?? ''))
+    : null;
+  const [clientIp, userAgent] = metaTrackingConsent
+    ? await Promise.all([getClientIp(), getClientUserAgent()])
+    : [null, null];
+  const attribution = {
+    metaTrackingConsent,
+    ...(consentedAttribution ?? {}),
+    ...(metaTrackingConsent ? { clientIp, userAgent, consentVersion: META_CONSENT_VERSION } : {}),
+  };
 
   // Nairobi customers choose here whether to pay now or pay the rider in cash.
   // Checked before the order exists, so nobody ends up with an order on a
@@ -152,6 +170,7 @@ export async function placeOrderAction(
       guestEmail,
       deliveryZone,
       deliveryLocation,
+      attribution,
     });
     orderNumber = order.orderNumber;
     orderId = order.id;
@@ -177,7 +196,7 @@ export async function placeOrderAction(
   if (payOnDelivery) {
     try {
       await repos.order.placeCashOnDelivery(orderId);
-      void reportPurchase(orderId);
+
       revalidatePath('/account/orders');
     } catch (error) {
       // The order exists, so never lose it. Send the customer to the payment

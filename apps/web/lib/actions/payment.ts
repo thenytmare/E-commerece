@@ -279,6 +279,7 @@ export async function chooseCashOnDeliveryAction(
     }
     await createRepositories().order.placeCashOnDelivery(order.id);
 
+
     revalidatePath(`/orders/${orderNumber}`);
     revalidatePath('/account/orders');
   } catch (error) {
@@ -371,7 +372,7 @@ export async function simulatePaymentAction(
     await repos.payment.completePayment(payment.id, `dev_${provider.toLowerCase()}_${Date.now()}`, {
       simulated: true,
       provider,
-    });
+    }, { simulated: true });
 
     revalidatePath(`/orders/${orderNumber}`);
     revalidatePath('/account/orders');

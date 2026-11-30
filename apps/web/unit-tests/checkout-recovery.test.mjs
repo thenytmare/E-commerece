@@ -4,6 +4,8 @@ const restoreUnpaidToCart = vi.fn();
 const getOrCreateActiveCart = vi.fn();
 const settleMpesaPayment = vi.fn();
 const claimProviderQuery = vi.fn();
+const getStoreSettings = vi.fn().mockResolvedValue({ orderingMode: 'checkout' });
+vi.mock('@/lib/store', () => ({ getStoreSettings }));
 vi.mock('@/lib/order-access', () => ({ loadViewableOrder }));
 vi.mock('@/lib/cart', () => ({ getOrCreateActiveCart }));
 vi.mock('@/lib/payments/mpesa-settlement', () => ({ settleMpesaPayment }));
@@ -13,6 +15,12 @@ vi.mock('@repo/database', () => ({ createRepositories: () => ({ order: { restore
 const { restoreCheckoutAction } = await import('@/lib/actions/checkout-recovery');
 beforeEach(() => { vi.clearAllMocks(); loadViewableOrder.mockResolvedValue({ id: 'owned-order', payments: [] }); getOrCreateActiveCart.mockResolvedValue({ id: 'own-cart' }); restoreUnpaidToCart.mockResolvedValue(undefined); claimProviderQuery.mockResolvedValue(true); });
 describe('checkout recovery action', () => {
+  it('blocks restoration after switching to WhatsApp', async () => {
+    getStoreSettings.mockResolvedValueOnce({ orderingMode: 'whatsapp' });
+    expect((await restoreCheckoutAction('owned-order')).error).toContain('WhatsApp');
+    expect(restoreUnpaidToCart).not.toHaveBeenCalled();
+    expect(getOrCreateActiveCart).not.toHaveBeenCalled();
+  });
   it('does not touch carts or orders without ownership proof', async () => {
     loadViewableOrder.mockResolvedValue(null);
     expect(await restoreCheckoutAction('foreign-order')).toEqual({ error: 'Order not found.' });

@@ -1,6 +1,7 @@
 import { PaymentMethodPicker } from '@/components/payment/payment-method-picker';
 import { loadViewableOrder } from '@/lib/order-access';
 import { getPaymentSettings } from '@/lib/payment-settings';
+import { getStoreSettings } from '@/lib/store';
 import { formatPrice } from '@/lib/format';
 import { settlePaystackPayment } from '@/lib/payments/paystack-settlement';
 import {
@@ -64,7 +65,7 @@ export default async function PayOrderPage({ params, searchParams }: PayOrderPag
     redirect(`/orders/${orderNumber}`);
   }
 
-  const { manualMpesa, methods } = await getPaymentSettings();
+  const [{ manualMpesa, methods }, store] = await Promise.all([getPaymentSettings(), getStoreSettings()]);
   // A method shows when its keys are set AND the owner has not switched it off
   // in the admin panel.
   const stripeConfigured = isStripeConfigured();
@@ -144,7 +145,9 @@ export default async function PayOrderPage({ params, searchParams }: PayOrderPag
               mpesaBadge={<IntasendBadge wide />}
               paystackBadge={<PaystackBadge />}
             />
-            <p className="mt-4 text-center text-sm"><Link href="/cart" className="underline">Back to cart — your items are saved</Link></p>
+            {store.orderingMode === 'checkout' && (
+              <p className="mt-4 text-center text-sm"><Link href="/cart" className="underline">Back to cart — your items are saved</Link></p>
+            )}
             <Text variant="muted" className="mt-6 text-center text-xs">
               {deliveryZoneLabel(order.deliveryZone)}
               {order.deliveryLocation ? ` to ${order.deliveryLocation}` : ''} · Delivery{' '}

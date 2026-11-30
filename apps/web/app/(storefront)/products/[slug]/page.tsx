@@ -19,6 +19,30 @@ interface ProductPageProps {
   params: Promise<{ slug: string }>;
 }
 
+/**
+ * The product photo, resized for a link preview.
+ *
+ * Product photos are uploaded at full size — often two megabytes or more.
+ * WhatsApp, which is how most of our links get shared, gives up on a preview
+ * image that heavy and shows a bare link with no picture. Routing it through
+ * Next's image optimiser brings a 2.2 MB photo down to roughly 220 KB.
+ *
+ * The optimiser answers with WebP for clients that ask for it and PNG for
+ * those that don't, and sets `Vary: Accept`, so a crawler that cannot read
+ * WebP still gets a picture it can use.
+ *
+ * 828px is one of Next's built-in widths and is comfortably above the 600px
+ * that Facebook and WhatsApp want before they will draw the large card.
+ *
+ * An image hosted somewhere else is returned untouched: the optimiser only
+ * accepts outside hosts listed in `images.remotePatterns`, and none are.
+ */
+function previewImageUrl(src: string | undefined): string | undefined {
+  if (!src) return undefined;
+  if (!src.startsWith('/')) return src;
+  return `/_next/image?url=${encodeURIComponent(src)}&w=828&q=70`;
+}
+
 /** Plain text, no HTML tags, cut at a word near 155 characters (the length search results show). */
 function plainSnippet(html: string | null | undefined, max = 155): string {
   const text = (html ?? '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
@@ -45,7 +69,7 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
     plainSnippet(product.description) ||
     `Buy ${product.name} at Prime Accessories Kenya. Delivery across Kenya.`
   );
-  const image = product.images[0]?.url;
+  const image = previewImageUrl(product.images[0]?.url);
 
   return {
     title: product.seoTitle ?? product.name,
@@ -99,6 +123,8 @@ export default async function ProductPage({ params }: ProductPageProps) {
     getWishlistOwner(),
   ]);
   const relatedProducts = related.items.filter(p => p.id !== product.id).slice(0, 4);
+  const whatsappOrdering = settings.orderingMode === 'whatsapp';
+  const siteUrl = (process.env.NEXT_PUBLIC_APP_URL ?? 'https://primeaccessorieskenya.store').replace(/\/+$/, '');
 
   // Structured-data inputs, taken from the same values the page renders so the
   // markup can't drift from what a shopper actually sees.
@@ -125,7 +151,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
         category={product.category.name}
         images={product.images.map((image) => image.url)}
         price={jsonLdPrice}
-        inStock={inStock}
+        inStock={whatsappOrdering ? undefined : inStock}
         url={`/products/${product.slug}`}
         ratingValue={ratingSummary.average}
         reviewCount={ratingSummary.count}
@@ -149,6 +175,8 @@ export default async function ProductPage({ params }: ProductPageProps) {
           <ProductDetailView
             product={toClientProductDetail(product)}
             whatsappNumber={settings.whatsappNumber}
+            whatsappOrdering={whatsappOrdering}
+            productUrl={`${siteUrl}/products/${product.slug}`}
             flashSalePrice={flashSale ? Number(flashSale.salePrice) : null}
             flashSaleEndsAt={flashSale ? flashSale.endsAt.toISOString() : null}
             heading={

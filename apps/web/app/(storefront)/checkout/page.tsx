@@ -18,6 +18,9 @@ export const metadata: Metadata = {
 };
 
 export default async function CheckoutPage() {
+  const store = await getStoreSettings();
+  if (store.orderingMode === 'whatsapp') redirect('/cart');
+
   // Guests can check out; an account is optional.
   const session = await auth();
   const { cart } = await resolveCart();
@@ -41,11 +44,11 @@ export default async function CheckoutPage() {
   // client component as plain numbers — the cart/checkout helpers depend on
   // `next/headers` and cannot be pulled into a client bundle.
   const { subtotal, unitPrices } = await calculateOrderTotals(cart);
-  const store = await getStoreSettings();
   const { methods } = await getPaymentSettings();
   const itemCount = cart.items.reduce((sum, item) => sum + item.quantity, 0);
   const lines = cart.items.map((item) => ({
     id: item.id,
+    productId: item.variant.productId,
     name: item.variant.product.name,
     detail: variantLabel(item.variant.attributes),
     quantity: item.quantity,

@@ -10,23 +10,25 @@ import {
   type CookieConsentValue,
 } from '@/lib/cookie-consent';
 
-/**
- * Cookie / tracking consent banner.
- *
- * We only ever store a browser identifier for analytics (see
- * `StorefrontTracker`), but Kenya's Data Protection Act still requires
- * opt-in consent before that tracking starts. Shown once — the choice is
- * persisted in localStorage — and dismissed by either button.
- */
-export function CookieConsent() {
+const OPEN_PREFERENCES = 'storefront-open-tracking-preferences';
+export function CookieConsent({ preferences = false }: { preferences?: boolean }) {
   // Rendered on the server, so it starts hidden and only appears after mount
   // once we know this browser hasn't already decided — never the other way
   // round, which would flash the banner at everyone who already chose.
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    setVisible(readCookieConsent() === null);
-  }, []);
+    if (preferences) return;
+    const sync = () => setVisible(readCookieConsent() === null);
+    const open = () => setVisible(true);
+    sync();
+    window.addEventListener(OPEN_PREFERENCES, open);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(OPEN_PREFERENCES, open);
+      window.removeEventListener('storage', sync);
+    };
+  }, [preferences]);
 
   const choose = (value: CookieConsentValue) => {
     setVisible(false);
@@ -38,6 +40,9 @@ export function CookieConsent() {
     }
   };
 
+  if (preferences) {
+    return <Button variant="outline" onClick={() => window.dispatchEvent(new Event(OPEN_PREFERENCES))}>Change tracking preferences</Button>;
+  }
   if (!visible) return null;
 
   return (
@@ -48,8 +53,9 @@ export function CookieConsent() {
     >
       <div className="mx-auto flex max-w-5xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">
-          We&apos;d like to use a randomly generated browser identifier to understand how the
-          site is used. This only starts if you accept — see our{' '}
+          May we measure store visits and share shopping activity with Meta to measure ads?
+          This includes purchase value, browser and click identifiers, IP address, and hashed
+          contact details for matching purchases. You can change your choice in our{' '}
           <Link href="/privacy" className="underline underline-offset-2 hover:text-foreground">
             privacy policy
           </Link>

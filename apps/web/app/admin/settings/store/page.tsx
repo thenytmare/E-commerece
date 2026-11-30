@@ -8,25 +8,14 @@ export const dynamic = 'force-dynamic';
 export default async function StoreSettingsPage() {
   await requirePermission('settings.read');
   
-  let settings;
-  try {
-    settings = await getStoreSettings();
-  } catch {
-    settings = {
-      name: 'Prime Accessories Kenya',
-      phone: '+254 700 000 000',
-      email: 'hello@primeaccessorieskenya.co.ke',
-      address: 'Nairobi, Kenya',
-      currency: 'KES',
-    };
-  }
+  const settings = await getStoreSettings();
 
   return (
     <AdminPage 
       title="Store Settings" 
       description="Manage your store contact information and preferences."
     >
-      <StoreSettingsForm settings={settings} />
+      <StoreSettingsForm key={settings.revision} settings={settings} />
     </AdminPage>
   );
 }

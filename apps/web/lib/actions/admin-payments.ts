@@ -3,7 +3,6 @@
 import { createRepositories } from '@repo/database';
 import { requirePermission } from './auth';
 import { getClientIp } from '@/lib/request-context';
-import { reportPurchase } from '@/lib/meta-conversions-api';
 import { revalidatePath } from 'next/cache';
 
 const repos = createRepositories();
@@ -17,7 +16,7 @@ export type ManualPaymentActionState = { success?: boolean; error?: string };
  * state machine — then records who approved it.
  */
 export async function confirmManualPaymentAction(
-  paymentId: string
+  paymentId: string, reviewedCode: string
 ): Promise<ManualPaymentActionState> {
   const session = await requirePermission('orders.write');
 
@@ -30,22 +29,8 @@ export async function confirmManualPaymentAction(
   }
 
   try {
-    await repos.payment.completePayment(paymentId);
-    // Manual Paybill has no provider callback, so report the purchase once an
-    // authorized staff member has verified the receipt and completed payment.
-    // reportPurchase uses the order id as its event id, making retries safe.
-    void reportPurchase(payment.orderId);
-    await repos.auditLog.create({
-      actorId: session.user.id,
-      ipAddress: (await getClientIp()) ?? undefined,
-      action: 'payment.manual_confirmed',
-      entity: 'Payment',
-      entityId: paymentId,
-      metadata: {
-        orderId: payment.orderId,
-        receiptNumber: payment.receiptNumber,
-        amount: payment.amount.toNumber(),
-      },
+    await repos.payment.completePayment(paymentId, undefined, undefined, {
+      review: { code: reviewedCode, actorId: session.user.id, ipAddress: (await getClientIp()) ?? undefined },
     });
 
     revalidatePath('/admin/payments/confirmations');
@@ -64,7 +49,7 @@ export async function confirmManualPaymentAction(
  */
 export async function rejectManualPaymentAction(
   paymentId: string,
-  reason: string
+  reason: string, reviewedCode: string
 ): Promise<ManualPaymentActionState> {
   const session = await requirePermission('orders.write');
 
@@ -79,7 +64,7 @@ export async function rejectManualPaymentAction(
   }
 
   try {
-    await repos.payment.rejectManualMpesaPayment(paymentId, trimmed);
+    await repos.payment.rejectManualMpesaPayment(paymentId, trimmed, reviewedCode);
     await repos.auditLog.create({
       actorId: session.user.id,
       ipAddress: (await getClientIp()) ?? undefined,
@@ -88,7 +73,7 @@ export async function rejectManualPaymentAction(
       entityId: paymentId,
       metadata: {
         orderId: payment.orderId,
-        receiptNumber: payment.receiptNumber,
+        receiptNumber: reviewedCode,
         reason: trimmed,
       },
     });

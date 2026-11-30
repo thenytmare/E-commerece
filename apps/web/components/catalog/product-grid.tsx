@@ -36,6 +36,19 @@ export function toWhatsAppNumber(value: string): string {
   return digits;
 }
 
+const getActiveFlashSales = async (productIds: string[]): Promise<Map<string, number>> => {
+  try {
+    const sales = await createRepositories().flashSale.getActiveForProducts(productIds);
+    const prices = new Map<string, number>();
+    for (const [productId, sale] of sales) {
+      prices.set(productId, Number(sale.salePrice));
+    }
+    return prices;
+  } catch {
+    return new Map();
+  }
+};
+
 export async function ProductGrid({
   products,
   emptyMessage = 'No products found. Try adjusting your filters.',
@@ -48,7 +61,11 @@ export async function ProductGrid({
     );
   }
 
-  const [saved, store] = await Promise.all([getSavedProductIds(), getStoreSettings()]);
+  const [saved, store, flashSales] = await Promise.all([
+    getSavedProductIds(),
+    getStoreSettings(),
+    getActiveFlashSales(products.map((product) => product.id)),
+  ]);
   const siteUrl = (process.env.NEXT_PUBLIC_APP_URL ?? 'https://primeaccessorieskenya.store').replace(/\/+$/, '');
 
   return (
@@ -59,6 +76,8 @@ export async function ProductGrid({
           product={product}
           priority={index < 4}
           saved={saved.has(product.id)}
+          whatsappOrdering={store.orderingMode === 'whatsapp'}
+          flashSalePrice={flashSales.get(product.id) ?? null}
           whatsappNumber={toWhatsAppNumber(store.whatsappNumber)}
           storeName={store.name}
           siteUrl={siteUrl}

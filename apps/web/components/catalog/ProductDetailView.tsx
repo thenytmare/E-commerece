@@ -9,6 +9,8 @@ import { cn } from '@repo/utils';
 interface ProductDetailViewProps {
   product: ClientProductDetail;
   whatsappNumber?: string;
+  whatsappOrdering: boolean;
+  productUrl: string;
   flashSalePrice?: number | null;
   flashSaleEndsAt?: string | null;
   className?: string;
@@ -25,6 +27,8 @@ interface ProductDetailViewProps {
 export function ProductDetailView({
   product,
   whatsappNumber,
+  whatsappOrdering,
+  productUrl,
   flashSalePrice,
   flashSaleEndsAt,
   className,
@@ -52,6 +56,8 @@ export function ProductDetailView({
         <ProductActions
           product={product}
           whatsappNumber={whatsappNumber}
+          whatsappOrdering={whatsappOrdering}
+          productUrl={productUrl}
           selectedVariantId={selectedVariantId}
           onVariantChange={setSelectedVariantId}
           flashSalePrice={flashSalePrice}

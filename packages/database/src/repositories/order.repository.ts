@@ -9,12 +9,12 @@ import {
   canTransitionOrderStatus,
 } from '@repo/config';
 import { randomBytes } from 'crypto';
-import type { Order, OrderStatus, Prisma } from '@prisma/client';
+import type { Order, OrderAttribution, OrderStatus, Prisma } from '@prisma/client';
 import { Prisma as PrismaNamespace } from '@prisma/client';
 import { BaseRepository } from './base.repository';
 import type { CartWithItems } from './cart.repository';
 
-import { enqueueJob } from './job.repository';
+import { enqueueJob, queuePaidPurchase } from './job.repository';
 
 /** Job type for the "we have your order" email. Handled in apps/web/lib/jobs. */
 export const ORDER_CONFIRMATION_JOB = 'order.confirmation-email';
@@ -46,6 +46,23 @@ function transitionError(from: OrderStatus, to: OrderStatus): Error {
   );
 }
 
+export interface CreateOrderAttributionInput {
+  metaTrackingConsent: boolean;
+  consentVersion?: string;
+  fbp?: string | null;
+  fbc?: string | null;
+  fbclid?: string | null;
+  gclid?: string | null;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
+  utmTerm?: string | null;
+  utmContent?: string | null;
+  landingPageUrl?: string | null;
+  clientIp?: string | null;
+  userAgent?: string | null;
+}
+
 export interface CreateOrderInput {
   cart: CartWithItems;
   /** Null for a guest checkout. */
@@ -59,6 +76,29 @@ export interface CreateOrderInput {
   deliveryZone: DeliveryZone;
   /** Area, county or country within the zone. Ignored for shop pickup. */
   deliveryLocation?: string | null;
+  /** Consented ad-attribution and original shopper request context for CAPI. */
+  attribution?: CreateOrderAttributionInput | null;
+}
+
+export interface CreateWhatsAppOrderInput {
+  productId: string;
+  variantId: string;
+  quantity: number;
+  /** The price actually agreed over WhatsApp — may differ from the variant's list price. */
+  unitPrice: number;
+  shippingFee: number;
+  customerName: string;
+  customerPhone: string;
+  county: string;
+  city: string;
+  street: string;
+  /** Free text — "Pickup at the shop", "Delivered via rider to Kilimani", etc. */
+  deliveryNote?: string | null;
+  /** How they actually paid — "M-Pesa till 123456", "Cash on pickup", etc. */
+  paymentMethod: string;
+  staffNote?: string | null;
+  /** A WhatsAppOrderIntent to claim and copy real attribution from, if staff matched one. */
+  intentId?: string | null;
 }
 
 /**
@@ -70,6 +110,17 @@ export class OrderRepository extends BaseRepository {
     return this.db.order.findUnique({
       where: { id },
       include: orderDetailInclude,
+    });
+  }
+
+  /**
+   * Find persisted ad-attribution and shopper request context for an order.
+   * Kept separate from `orderDetailInclude` so client components and admin
+   * screens never receive or serialize raw cookies, click IDs, or IPs.
+   */
+  findAttributionByOrderId(orderId: string): Promise<OrderAttribution | null> {
+    return this.db.orderAttribution.findUnique({
+      where: { orderId },
     });
   }
 
@@ -205,14 +256,14 @@ export class OrderRepository extends BaseRepository {
     });
   }
 
-  async findRecoverableCheckouts(input: { userId?: string; guestOrderNumbers: string[]; cartId?: string }) {
+  async findRecoverableCheckouts(input: { userId?: string; guestOrderNumbers: string[]; cartId?: string; pendingOnly?: boolean }) {
     const owners: Prisma.OrderWhereInput[] = [];
     if (input.userId) owners.push({ userId: input.userId });
     if (input.guestOrderNumbers.length) owners.push({ userId: null, orderNumber: { in: input.guestOrderNumbers } });
     if (input.cartId) owners.push({ userId: null, sourceCartId: input.cartId });
     if (!owners.length) return [];
     return this.db.order.findMany({
-      where: { OR: owners, status: { in: ['PENDING', 'CANCELLED'] }, cartRestoredAt: null, payments: { none: { status: { in: ['COMPLETED', 'REFUNDED'] } } } },
+      where: { OR: owners, status: { in: input.pendingOnly ? ['PENDING'] : ['PENDING', 'CANCELLED'] }, cartRestoredAt: null, payments: { none: { status: { in: ['COMPLETED', 'REFUNDED'] } } } },
       select: { orderNumber: true, status: true, total: true, createdAt: true, items: { select: { id: true, name: true, quantity: true } } },
       orderBy: { createdAt: 'desc' }, take: 10,
     });
@@ -273,6 +324,10 @@ export class OrderRepository extends BaseRepository {
     }
 
     return this.db.$transaction(async (tx) => {
+      const [store] = await tx.$queryRaw<{ mode: string | null }[]>`
+        SELECT value->>'orderingMode' AS mode FROM site_settings WHERE key = 'store' FOR SHARE
+      `;
+      if (store?.mode === 'whatsapp') throw new Error('Confirm availability on WhatsApp to place a new order.');
       // Claim the cart first. Deleting the exact lines we read, and insisting
       // that every one of them was still there, means a double click or a
       // replayed request can only ever turn one cart into one order. The second
@@ -463,6 +518,12 @@ export class OrderRepository extends BaseRepository {
         new PrismaNamespace.Decimal(subtotal).plus(shipping).plus(tax).minus(discount)
       );
       const orderNumber = generateOrderNumber();
+      const attr = input.attribution;
+      const hasAttribution = Boolean(
+        attr &&
+          (typeof attr.metaTrackingConsent === 'boolean' ||
+            Object.values(attr).some((value) => typeof value === 'string' && value.trim() !== ''))
+      );
 
       const order = await tx.order.create({
         data: {
@@ -483,6 +544,28 @@ export class OrderRepository extends BaseRepository {
           total,
           currency: DEFAULT_CURRENCY,
           notes: notes || null,
+          ...(hasAttribution && attr
+            ? {
+                attribution: {
+                  create: {
+                    metaTrackingConsent: attr.metaTrackingConsent,
+                    consentVersion: attr.consentVersion,
+                    fbp: attr.fbp ?? null,
+                    fbc: attr.fbc ?? null,
+                    fbclid: attr.fbclid ?? null,
+                    gclid: attr.gclid ?? null,
+                    utmSource: attr.utmSource ?? null,
+                    utmMedium: attr.utmMedium ?? null,
+                    utmCampaign: attr.utmCampaign ?? null,
+                    utmTerm: attr.utmTerm ?? null,
+                    utmContent: attr.utmContent ?? null,
+                    landingPageUrl: attr.landingPageUrl ?? null,
+                    clientIp: attr.clientIp ?? null,
+                    userAgent: attr.userAgent ?? null,
+                  },
+                },
+              }
+            : {}),
           items: {
             create: cart.items.map((item) => ({
               variantId: item.variantId,
@@ -542,6 +625,168 @@ export class OrderRepository extends BaseRepository {
       // an e2e run against this exact path measured 7-7.5s. A slower
       // checkout is fine; a checkout that fails with "transaction already
       // closed" is not.
+      maxWait: 10_000,
+      timeout: 15_000,
+    });
+  }
+
+  /**
+   * A confirmed WhatsApp-mode sale, logged by a staff member after the fact.
+   *
+   * There is no cart and no checkout to go through here — the shopper placed
+   * the order in a WhatsApp conversation, staff confirmed stock and payment
+   * themselves, and this just makes it a real Order: it reserves stock the
+   * same way `createFromCart` does, records the payment as already
+   * COMPLETED, and — if a matching `WhatsAppOrderIntent` click is linked —
+   * attaches the real, consented attribution captured at that click, so this
+   * sale can still report a genuine Purchase to Meta. Without a linked
+   * intent, the order is still created correctly; it just carries no ad
+   * attribution, same as any other unattributed sale.
+   */
+  async createFromWhatsAppLog(input: CreateWhatsAppOrderInput): Promise<OrderDetail> {
+    if (input.quantity < 1) throw new Error('Quantity must be at least 1');
+
+    return this.db.$transaction(async (tx) => {
+      const variant = await tx.productVariant.findUnique({
+        where: { id: input.variantId },
+        include: { product: true },
+      });
+      if (!variant || variant.productId !== input.productId) {
+        throw new Error('That variant does not belong to this product');
+      }
+
+      // Same atomic reserve-or-fail as createFromCart: the availability check
+      // and the increment are one statement, so two staff logging sales for
+      // the last unit at once can't both pass.
+      const reserved = await tx.$executeRaw`
+        UPDATE "inventory"
+        SET "reserved" = "reserved" + ${input.quantity}
+        WHERE "variant_id" = ${input.variantId}
+          AND "quantity" - "reserved" >= ${input.quantity}
+      `;
+      if (reserved === 0) {
+        throw new Error(`Insufficient stock for ${variant.product.name}`);
+      }
+
+      const subtotal = new PrismaNamespace.Decimal(input.unitPrice).times(input.quantity);
+      const shipping = new PrismaNamespace.Decimal(input.shippingFee);
+      const tax = DEFAULT_TAX_RATE;
+      const total = PrismaNamespace.Decimal.max(0, subtotal.plus(shipping).plus(tax));
+
+      // Only ever applied to the sale it was captured for, and only once —
+      // claimedByOrderId is unique, so a second attempt to reuse the same
+      // click fails loudly instead of quietly misattributing someone else's
+      // visit.
+      const intent = input.intentId
+        ? await tx.whatsAppOrderIntent.findFirst({
+            where: { id: input.intentId, productId: input.productId, claimedByOrderId: null },
+          })
+        : null;
+
+      const address = await tx.address.create({
+        data: {
+          userId: null,
+          name: input.customerName,
+          phone: input.customerPhone,
+          county: input.county,
+          city: input.city,
+          street: input.street,
+        },
+      });
+
+      const orderNumber = generateOrderNumber();
+      const paidAt = new Date();
+
+      const order = await tx.order.create({
+        data: {
+          orderNumber,
+          userId: null,
+          guestEmail: null,
+          addressId: address.id,
+          deliveryZone: 'WHATSAPP',
+          deliveryLocation: input.deliveryNote || null,
+          status: 'CONFIRMED',
+          subtotal,
+          shipping,
+          tax: new PrismaNamespace.Decimal(tax),
+          total,
+          currency: DEFAULT_CURRENCY,
+          notes: input.staffNote || null,
+          ...(intent
+            ? {
+                attribution: {
+                  create: {
+                    metaTrackingConsent: intent.metaTrackingConsent,
+                    consentVersion: intent.consentVersion,
+                    fbp: intent.fbp,
+                    fbc: intent.fbc,
+                    fbclid: intent.fbclid,
+                    gclid: intent.gclid,
+                    utmSource: intent.utmSource,
+                    utmMedium: intent.utmMedium,
+                    utmCampaign: intent.utmCampaign,
+                    utmTerm: intent.utmTerm,
+                    utmContent: intent.utmContent,
+                    landingPageUrl: intent.landingPageUrl,
+                    clientIp: intent.clientIp,
+                    userAgent: intent.userAgent,
+                  },
+                },
+              }
+            : {}),
+          items: {
+            create: [
+              {
+                variantId: variant.id,
+                productId: variant.productId,
+                sku: variant.sku,
+                name: variant.product.name,
+                price: new PrismaNamespace.Decimal(input.unitPrice),
+                quantity: input.quantity,
+                attributesSnapshot: variant.attributes ?? undefined,
+              },
+            ],
+          },
+          payments: {
+            create: [
+              {
+                provider: 'WHATSAPP_MANUAL',
+                method: input.paymentMethod,
+                amount: total,
+                status: 'COMPLETED',
+                paidAt,
+              },
+            ],
+          },
+          statusHistory: {
+            create: {
+              status: 'CONFIRMED',
+              note: 'Logged from a confirmed WhatsApp sale',
+            },
+          },
+        },
+      });
+
+      await tx.inventoryLog.create({
+        data: {
+          variantId: variant.id,
+          change: 0,
+          reason: 'whatsapp_order_reserve',
+          referenceId: order.id,
+        },
+      });
+
+      if (intent) {
+        await tx.whatsAppOrderIntent.update({ where: { id: intent.id }, data: { claimedByOrderId: order.id } });
+      }
+
+      await queuePaidPurchase(tx, order.id, paidAt);
+
+      return tx.order.findUniqueOrThrow({
+        where: { id: order.id },
+        include: orderDetailInclude,
+      });
+    }, {
       maxWait: 10_000,
       timeout: 15_000,
     });
@@ -782,10 +1027,12 @@ export class OrderRepository extends BaseRepository {
       // Cash on Delivery: the rider collects the money at the door, so the
       // cash payment counts as received once the order is marked delivered.
       if (status === 'DELIVERED') {
-        await tx.payment.updateMany({
+        const paidAt = new Date();
+        const collected = await tx.payment.updateMany({
           where: { orderId, provider: 'CASH_ON_DELIVERY', status: 'PENDING' },
-          data: { status: 'COMPLETED', paidAt: new Date() },
+          data: { status: 'COMPLETED', paidAt },
         });
+        if (collected.count) await queuePaidPurchase(tx, orderId, paidAt);
       }
 
       await tx.orderStatusHistory.create({
@@ -929,4 +1176,4 @@ function generateOrderNumber(): string {
   return `PA-${date}-${suffix}`;
 }
 
-export type { Order, OrderStatus };
+export type { Order, OrderAttribution, OrderStatus };

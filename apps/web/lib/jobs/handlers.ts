@@ -36,6 +36,14 @@ function field(payload: unknown, name: string): string {
 }
 
 export const jobHandlers: Record<string, JobHandler> = {
+  'meta.purchase': {
+    timeoutMs: 15_000,
+    retryable: true,
+    async run(payload) {
+      const { reportPurchase } = await import('@/lib/meta-conversions-api');
+      await reportPurchase(field(payload, 'orderId'), new Date(field(payload, 'paidAt')));
+    },
+  },
   [PASSWORD_RESET_EMAIL_JOB]: {
     timeoutMs: 30_000,
     sensitive: true,

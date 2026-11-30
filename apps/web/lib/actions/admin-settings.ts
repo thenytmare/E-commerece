@@ -1,5 +1,7 @@
 'use server';
 
+import { randomUUID } from 'node:crypto';
+import { getStoreSettings } from '@/lib/store';
 import { createRepositories } from '@repo/database';
 import { requirePermission } from './auth';
 import { revalidatePath, revalidateTag } from 'next/cache';
@@ -25,6 +27,9 @@ export async function updateStoreSettingsAction(
 ): Promise<StoreSettingsActionState> {
   await requirePermission('settings.write');
 
+  const previous = await getStoreSettings();
+  if (!formData.has('orderingMode')) formData.set('orderingMode', previous.orderingMode);
+  if (!formData.has('whatsappNumber')) formData.set('whatsappNumber', previous.dedicatedWhatsAppNumber ?? '');
   const validation = parseFormData(storeSettingsSchema, formData);
   if (validation.fieldErrors) {
     return {
@@ -33,18 +38,20 @@ export async function updateStoreSettingsAction(
       fieldErrors: validation.fieldErrors,
     };
   }
-  const { name, phone, email, address, currency, whatsappNumber } = validation.data;
+  const { name, phone, email, address, currency, whatsappNumber, orderingMode } = validation.data;
 
   try {
-    await repos.siteSetting.upsert('store', {
+    const saved = await repos.siteSetting.saveStore(String(formData.get('revision') ?? ''), {
       name,
       phone,
       email,
       address: address ?? '',
       currency,
+      orderingMode,
       // Fall back to the main phone when no dedicated WhatsApp number is set.
-      whatsappNumber: (whatsappNumber ?? phone).replace(/[^0-9+]/g, ''),
-    } satisfies Record<string, unknown>);
+      whatsappNumber: (whatsappNumber ?? '').replace(/[^0-9+]/g, ''),
+    }, randomUUID());
+    if (!saved) return { error: 'Store settings changed. Reload this page before saving.' };
     revalidatePath('/admin/settings/store'); revalidateTag('settings');
     revalidatePath('/', 'layout');
     return { success: true };

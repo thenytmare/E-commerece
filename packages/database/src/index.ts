@@ -31,9 +31,12 @@ export {
   type LowStockInventory,
   type CartWithItems,
   type OrderDetail,
+  type CreateOrderAttributionInput,
+  type CreateWhatsAppOrderInput,
   JobRepository,
   enqueueJob,
   enqueueJobs,
+  queuePaidPurchase,
   retryDelayMs,
   ORDER_CONFIRMATION_JOB,
   BACK_IN_STOCK_EMAIL_JOB,
@@ -44,8 +47,12 @@ export {
   RateLimitRepository,
   type RateLimitHit,
   GUEST_WISHLIST_LIMIT,
+  type WishlistEntry,
   type WishlistOwner,
   type MostSavedRow,
+  WhatsAppOrderIntentRepository,
+  type CaptureWhatsAppOrderIntentInput,
+  type WhatsAppOrderIntentSummary,
 } from './repositories';
 
 // Re-export Prisma types for consumers
@@ -56,12 +63,14 @@ export type {
   Product,
   ProductVariant,
   Order,
+  OrderAttribution,
   OrderStatus,
   Address,
   Payment,
   PaymentProvider,
   PaymentStatus,
   RoleName,
+  WhatsAppOrderIntent,
 } from '@prisma/client';
 
 export { Prisma } from '@prisma/client';

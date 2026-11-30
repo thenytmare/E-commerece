@@ -8,6 +8,7 @@ import type { AppliedCoupon } from './CheckoutClient';
 /** One order line, pre-serialized on the server (no Prisma Decimals). */
 export interface CheckoutSummaryLine {
   id: string;
+  productId: string;
   name: string;
   /** Chosen options in words, such as "Colour: Black". */
   detail?: string;

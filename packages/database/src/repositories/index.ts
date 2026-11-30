@@ -20,6 +20,7 @@ import { BackInStockRepository } from './back-in-stock.repository';
 import { WishlistRepository } from './wishlist.repository';
 import { JobRepository } from './job.repository';
 import { RateLimitRepository } from './rate-limit.repository';
+import { WhatsAppOrderIntentRepository } from './whatsapp-order-intent.repository';
 
 /**
  * Factory that wires all repositories to a shared Prisma client.
@@ -48,6 +49,7 @@ export function createRepositories(db = prisma) {
     wishlist: new WishlistRepository(db),
     job: new JobRepository(db),
     rateLimit: new RateLimitRepository(db),
+    whatsAppOrderIntent: new WhatsAppOrderIntentRepository(db),
   };
 }
 
@@ -89,7 +91,12 @@ export {
 } from './inventory.repository';
 export { CartRepository, type CartWithItems } from './cart.repository';
 export { AddressRepository } from './address.repository';
-export { OrderRepository, type OrderDetail } from './order.repository';
+export {
+  OrderRepository,
+  type OrderDetail,
+  type CreateOrderAttributionInput,
+  type CreateWhatsAppOrderInput,
+} from './order.repository';
 export { PaymentRepository } from './payment.repository';
 export { AuditLogRepository } from './audit-log.repository';
 export { AnalyticsRepository } from './analytics.repository';
@@ -99,6 +106,7 @@ export {
   JobRepository,
   enqueueJob,
   enqueueJobs,
+  queuePaidPurchase,
   retryDelayMs,
   type ClaimedJob,
   type EnqueueInput,
@@ -106,5 +114,10 @@ export {
   type JobStatus,
 } from './job.repository';
 export { RateLimitRepository, type RateLimitHit } from './rate-limit.repository';
+export {
+  WhatsAppOrderIntentRepository,
+  type CaptureWhatsAppOrderIntentInput,
+  type WhatsAppOrderIntentSummary,
+} from './whatsapp-order-intent.repository';
 export { ORDER_CONFIRMATION_JOB } from './order.repository';
 export { BACK_IN_STOCK_EMAIL_JOB } from './back-in-stock.repository';

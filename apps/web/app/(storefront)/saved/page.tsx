@@ -1,8 +1,10 @@
 import { createRepositories } from '@repo/database';
 import { Button, Container, Heading, Section, Text } from '@repo/ui';
 import { ProductImage } from '@/components/catalog/product-image';
+import { SavedItemActions } from '@/components/catalog/SavedItemActions';
 import { WishlistButton } from '@/components/catalog/WishlistButton';
 import { formatPrice } from '@/lib/format';
+import { savedItemPricing } from '@/lib/saved-items';
 import { getWishlistOwner } from '@/lib/wishlist-owner';
 import Link from 'next/link';
 import type { Metadata } from 'next';
@@ -24,6 +26,7 @@ export default async function SavedItemsPage() {
   const owner = await getWishlistOwner();
   const items = owner ? await createRepositories().wishlist.listForOwner(owner) : [];
   const isGuest = !owner?.userId;
+  const pricing = await savedItemPricing(items);
 
   return (
     <main>
@@ -71,8 +74,8 @@ export default async function SavedItemsPage() {
             <ul className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {items.map((item) => {
                 const image = item.product.images[0];
-                const variant = item.product.variants[0];
-                const price = variant ? Number(variant.price) : Number(item.product.basePrice);
+                const price = pricing.price(item);
+                const chosenVariant = pricing.variant(item);
 
                 return (
                   <li
@@ -96,9 +99,29 @@ export default async function SavedItemsPage() {
                       >
                         {item.product.name}
                       </Link>
+                      {/* Which one was saved. The price below is that variant's,
+                          so without this a two-colour product looks mispriced. */}
+                      {chosenVariant && (
+                        <Text variant="muted" className="text-xs">
+                          {chosenVariant}
+                        </Text>
+                      )}
                       <Text className="font-semibold">{formatPrice(price)}</Text>
 
-                      <div className="mt-auto pt-2">
+                      <div className="mt-auto flex flex-col gap-2 pt-2">
+                        <SavedItemActions
+                          whatsappOrdering={pricing.whatsappOrdering}
+                          whatsappNumber={pricing.whatsappNumber}
+                          productId={item.productId}
+                          variantId={item.variantId}
+                          productName={item.product.name}
+                          productSlug={item.product.slug}
+                          productUrl={pricing.productUrl(item.product.slug)}
+                          price={price}
+                          priceText={formatPrice(price)}
+                          variant={chosenVariant}
+                          hasOptions={pricing.hasOptions(item)}
+                        />
                         <WishlistButton
                           productId={item.productId}
                           productSlug={item.product.slug}

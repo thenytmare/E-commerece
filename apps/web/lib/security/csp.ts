@@ -18,6 +18,8 @@
  * falling back to the previous, already-`unsafe-inline` behavior).
  */
 export function getContentSecurityPolicy(nonce: string): string {
+  // Next's development bundle evaluates source maps during hydration.
+  const devScripts = process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : '';
   const sentryDsn = process.env.SENTRY_DSN ?? '';
   // NEXT_PUBLIC_ vars are plain env vars on the server too, so this check
   // works here even though the Meta Pixel itself only runs in the browser.
@@ -37,7 +39,7 @@ export function getContentSecurityPolicy(nonce: string): string {
 
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'unsafe-inline'${metaPixelEnabled ? ' https://connect.facebook.net' : ''}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'unsafe-inline'${devScripts}${metaPixelEnabled ? ' https://connect.facebook.net' : ''}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https:",
     "font-src 'self' data:",

@@ -21,6 +21,7 @@ const productListInclude = {
       id: true,
       price: true,
       compareAtPrice: true,
+      attributes: true,
       inventory: { select: { quantity: true, reserved: true } },
     },
   },

@@ -27,8 +27,11 @@ export default async function ShippingPage() {
       <section className="space-y-3">
         <h2>Delivery charges</h2>
         <p>
-          The delivery fee depends on where you are. Pick your area, county or country at checkout
-          and the exact charge is shown before you pay. Delivery is free on orders of{' '}
+          The delivery fee depends on where you are.{' '}
+          {store.orderingMode === 'whatsapp'
+            ? 'Tell us your location on WhatsApp and we’ll confirm the delivery fee before you pay.'
+            : 'Pick your area, county or country at checkout and the exact charge is shown before you pay.'}{' '}
+          Delivery is free on orders of{' '}
           {formatPrice(FREE_SHIPPING_THRESHOLD_KES)} or more.
         </p>
         <ul className="list-disc space-y-1 pl-5">

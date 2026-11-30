@@ -230,6 +230,14 @@ describe('OrderRepository', () => {
     });
   });
 
+  it('preserves a cart when WhatsApp is enabled before the checkout transaction', async () => {
+    stubHappyPath();
+    mockDb.$queryRaw.mockResolvedValueOnce([{ mode: 'whatsapp' }]);
+    await expect(createOrder({ cart: makeCart() as never, userId: 'user-1', addressId: 'addr-1' })).rejects.toThrow('WhatsApp');
+    expect(mockDb.cartItem.deleteMany).not.toHaveBeenCalled();
+    expect(mockDb.order.create).not.toHaveBeenCalled();
+  });
+
   it('createFromCart refuses a cart that another request already turned into an order', async () => {
     stubHappyPath();
     mockDb.cartItem.deleteMany.mockResolvedValue({ count: 0 });
@@ -426,8 +434,8 @@ describe('OrderRepository', () => {
 
     // The per-customer count is only trustworthy because the advisory lock
     // serializing this (coupon, customer) pair was taken first.
-    expect(mockDb.$queryRaw).toHaveBeenCalledTimes(1);
-    const lockArgs = mockDb.$queryRaw.mock.calls[0]!;
+    expect(mockDb.$queryRaw).toHaveBeenCalledTimes(2);
+    const lockArgs = mockDb.$queryRaw.mock.calls[1]!;
     expect(lockArgs.slice(1)).toEqual(['coupon-1', 'user-1']);
     expect(mockDb.order.count).toHaveBeenCalledWith({
       where: { couponId: 'coupon-1', userId: 'user-1', status: { notIn: ['CANCELLED'] } },
@@ -459,7 +467,7 @@ describe('OrderRepository', () => {
 
     // No account to cap, so the per-customer lock/count never runs — only
     // the global maxUses cap (there is none configured here) can apply.
-    expect(mockDb.$queryRaw).not.toHaveBeenCalled();
+    expect(mockDb.$queryRaw).toHaveBeenCalledTimes(1);
     expect(mockDb.order.count).not.toHaveBeenCalled();
   });
 

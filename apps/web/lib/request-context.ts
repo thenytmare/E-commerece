@@ -20,3 +20,17 @@ export async function getClientIp(): Promise<string | null> {
     return null;
   }
 }
+
+/**
+ * Best-effort User-Agent from the active HTTP request, bounded for safe storage.
+ * Returns null outside a request scope.
+ */
+export async function getClientUserAgent(): Promise<string | null> {
+  try {
+    const headerList = await headers();
+    const ua = headerList.get('user-agent')?.trim();
+    return ua ? ua.slice(0, 512) : null;
+  } catch {
+    return null;
+  }
+}

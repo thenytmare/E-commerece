@@ -3,19 +3,25 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { QuantitySelector } from './QuantitySelector';
-import { ShoppingCart, Zap, Check, AlertTriangle } from 'lucide-react';
-// `Zap` doubles as the Order Now icon and the flash-sale marker.
+import { ShoppingCart, Zap, Check, AlertTriangle, MessageCircle } from 'lucide-react';
 import type { ClientProductDetail } from '@/lib/catalog-dtos';
 import { addToCartAction } from '@/lib/actions/cart';
-import { trackAddToCart, trackViewContent } from '@/lib/meta-pixel-events';
+import {
+  addToCartWithTracking,
+  resolveProductDisplayPrice,
+  trackViewContent, trackVisiblePageOnce, trackWhatsAppOrderIntent,
+} from '@/lib/meta-pixel-events';
+import { captureWhatsAppOrderIntent } from '@/lib/whatsapp-order-intent-client';
 import { BackInStockForm } from './BackInStockForm';
-import { buildWhatsAppLink } from '@repo/utils';
 import { formatDateTime, formatPrice } from '@/lib/format';
-import { attributeName } from '@/lib/variant-label';
+import { attributeName, variantLabel } from '@/lib/variant-label';
+import { buildAvailabilityLink, buildProductEnquiryLink } from '@/lib/whatsapp-availability';
 
 interface Props {
   product: ClientProductDetail;
   whatsappNumber?: string;
+  whatsappOrdering: boolean;
+  productUrl: string;
   selectedVariantId?: string | null;
   onVariantChange?: (variantId: string | null) => void;
   /** Active flash-sale price, if one is running for this product. */
@@ -31,6 +37,8 @@ function calcDiscount(price: number, compareAt: number | null): number | null {
 export function ProductActions({
   product,
   whatsappNumber,
+  whatsappOrdering,
+  productUrl,
   selectedVariantId,
   onVariantChange,
   flashSalePrice,
@@ -42,6 +50,7 @@ export function ProductActions({
 
   const [quantity, setQuantity] = useState(1);
   const [adding, setAdding] = useState(false);
+  const addingRef = useRef(false);
   const [justAdded, setJustAdded] = useState(false);
   // "Added" is a confirmation, not a state: it goes back after two seconds, so
   // adding a second one still gives a sign that it worked.
@@ -54,6 +63,11 @@ export function ProductActions({
   // buttons are out of view, so it never covers them or doubles them up.
   const buyButtonsRef = useRef<HTMLDivElement>(null);
   const [buyButtonsVisible, setBuyButtonsVisible] = useState(true);
+  const available = selected?.inventory
+    ? Math.max(0, selected.inventory.quantity - selected.inventory.reserved)
+    : 0;
+  const inStock = available > 0;
+  const hasPrimaryAction = whatsappOrdering ? Boolean(whatsappNumber) : inStock;
   useEffect(() => {
     const element = buyButtonsRef.current;
     if (!element || typeof IntersectionObserver === 'undefined') return;
@@ -64,7 +78,7 @@ export function ProductActions({
     );
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [whatsappOrdering, hasPrimaryAction]);
   const [cartError, setCartError] = useState<string | null>(null);
   const router = useRouter();
 
@@ -72,22 +86,32 @@ export function ProductActions({
   // A running flash sale wins over the variant price; the variant price then
   // becomes the "was" figure so the saving is visible.
   const onFlashSale = typeof flashSalePrice === 'number' && flashSalePrice < listPrice;
-  const price = onFlashSale ? flashSalePrice : listPrice;
+  const price = resolveProductDisplayPrice({
+    basePrice: product.basePrice,
+    variantPrice: selected?.price,
+    flashSalePrice,
+  });
   const regularCompareAt = selected?.compareAtPrice ?? product.compareAtPrice ?? null;
   const compareAt = onFlashSale ? listPrice : regularCompareAt;
   const discount = calcDiscount(price, compareAt);
 
-  // One ViewContent per product page, not per colour/size switch — that's
-  // what Meta's own examples do, and it keeps the event count meaningful.
+  // One ViewContent per product page using the price actually displayed on
+  // arrival (flash-sale or selected/default variant price), not per colour/size
+  // switch — keeps the event count meaningful.
   useEffect(() => {
-    trackViewContent({ contentId: product.id, contentName: product.name, value: product.basePrice });
+    return trackVisiblePageOnce(() => trackViewContent({ contentId: product.id, contentName: product.name, value: price }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product.id]);
 
-  const available = selected?.inventory
-    ? Math.max(0, selected.inventory.quantity - selected.inventory.reserved)
-    : 0;
-  const inStock = available > 0;
+  const availabilityHref = whatsappOrdering && whatsappNumber
+    ? buildAvailabilityLink({
+        phone: whatsappNumber,
+        productName: product.name,
+        variant: variantLabel(selected?.attributes),
+        price: formatPrice(price),
+        productUrl,
+      })
+    : null;
 
   // Colour swatches when the variants carry a hex, so the shopper can see the
   // actual colour rather than read its name.
@@ -131,27 +155,34 @@ export function ProductActions({
   const labelFor = attributeName;
 
   const handleAddToCart = async (): Promise<boolean> => {
-    if (!inStock || !selected) return false;
+    if (!inStock || !selected || addingRef.current) return false;
+    addingRef.current = true;
     setAdding(true);
     setCartError(null);
     setJustAdded(false);
 
-    const formData = new FormData();
-    formData.append('variantId', selected.id);
-    formData.append('quantity', String(quantity));
+    try {
+      const result = await addToCartWithTracking({
+        action: addToCartAction,
+        variantId: selected.id,
+        quantity,
+        productId: product.id,
+        productName: product.name,
+        unitPrice: price,
+      });
 
-    const result = await addToCartAction(null, formData);
-    setAdding(false);
+      if (result.error || !result.success) {
+        setCartError(result.error ?? 'Failed to add to cart');
+        return false;
+      }
 
-    if (result.error) {
-      setCartError(result.error);
-      return false;
+      setJustAdded(true);
+      router.refresh();
+      return true;
+    } finally {
+      addingRef.current = false;
+      setAdding(false);
     }
-
-    setJustAdded(true);
-    trackAddToCart({ contentId: product.id, contentName: product.name, value: price, quantity });
-    router.refresh();
-    return true;
   };
 
   const handleOrderNow = async () => {
@@ -162,12 +193,27 @@ export function ProductActions({
     }
   };
 
+  // The only conversion signal Meta gets from a WhatsApp-mode sale: tapping
+  // this is the moment, since nothing downstream of it is ever tracked.
+  const handleWhatsAppOrderIntent = () => {
+    trackWhatsAppOrderIntent({ contentId: product.id, contentName: product.name, value: price });
+    captureWhatsAppOrderIntent({ productId: product.id, variantId: selected?.id, price });
+  };
+
   const handleWhatsApp = () => {
     // No number saved in the admin: the button is hidden, so this never runs.
     if (!whatsappNumber) return;
-    const number = whatsappNumber;
-    const message = `Hi! I'm interested in: ${product.name} (${product.brandName}) - ${formatPrice(price)}`;
-    window.open(buildWhatsAppLink(number, message), '_blank');
+    window.open(
+      buildProductEnquiryLink({
+        phone: whatsappNumber,
+        productName: product.name,
+        brandName: product.brandName,
+        variant: variantLabel(selected?.attributes),
+        price: formatPrice(price),
+        productUrl,
+      }),
+      '_blank'
+    );
   };
 
   return (
@@ -186,9 +232,9 @@ export function ProductActions({
             {variantColors.map((c) => {
               const isSelected = selected?.id === c.id;
               const colourVariant = product.variants.find((v) => v.id === c.id);
-              const colourAvailable = colourVariant?.inventory
+              const colourAvailable = whatsappOrdering || (colourVariant?.inventory
                 ? colourVariant.inventory.quantity - colourVariant.inventory.reserved > 0
-                : false;
+                : false);
               return (
                 <button
                   key={c.id}
@@ -225,9 +271,9 @@ export function ProductActions({
             {options.map((option) => {
               const isSelected = String(selected?.attributes?.[key] ?? '') === option.value;
               const optionVariant = product.variants.find((v) => v.id === option.variantId);
-              const optionAvailable = optionVariant?.inventory
+              const optionAvailable = whatsappOrdering || (optionVariant?.inventory
                 ? optionVariant.inventory.quantity - optionVariant.inventory.reserved > 0
-                : false;
+                : false);
 
               return (
                 <button
@@ -283,29 +329,48 @@ export function ProductActions({
         )}
       </div>
 
-      {/* Stock Status */}
-      <div className="flex items-center gap-1.5">
-        {inStock ? (
-          <>
-            <Check className="h-4 w-4 text-green-700 dark:text-green-400" />
-            <span className="text-sm text-green-700 dark:text-green-400 font-medium">In Stock</span>
-            {available <= 5 && (
-              <span className="text-xs text-amber-600 dark:text-amber-400 ml-1">(Only {available} left)</span>
-            )}
-          </>
-        ) : (
-          <>
-            <AlertTriangle className="h-4 w-4 text-destructive" />
-            <span className="text-sm text-destructive font-medium">Out of Stock</span>
-          </>
-        )}
-      </div>
+      {whatsappOrdering ? (
+        <div ref={buyButtonsRef} className="space-y-2">
+          <p className="text-sm text-muted-foreground">
+            Stock moves fast. Confirm availability before ordering.
+          </p>
+          {availabilityHref && (
+            <a
+              href={availabilityHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={handleWhatsAppOrderIntent}
+              className="flex min-h-12 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-center font-semibold text-primary-foreground hover:bg-primary/90"
+            >
+              <MessageCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+              Order on WhatsApp
+            </a>
+          )}
+        </div>
+      ) : (
+        <div className="flex items-center gap-1.5">
+          {inStock ? (
+            <>
+              <Check className="h-4 w-4 text-green-700 dark:text-green-400" />
+              <span className="text-sm text-green-700 dark:text-green-400 font-medium">In Stock</span>
+              {available <= 5 && (
+                <span className="text-xs text-amber-600 dark:text-amber-400 ml-1">(Only {available} left)</span>
+              )}
+            </>
+          ) : (
+            <>
+              <AlertTriangle className="h-4 w-4 text-destructive" />
+              <span className="text-sm text-destructive font-medium">Out of Stock</span>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Back-in-stock capture (out-of-stock only) */}
-      {!inStock && <BackInStockForm productId={product.id} />}
+      {!whatsappOrdering && !inStock && <BackInStockForm productId={product.id} />}
 
       {/* Quantity + Buttons */}
-      {inStock && (
+      {!whatsappOrdering && inStock && (
         <>
           <div>
             <span className="text-xs text-muted-foreground block mb-1">Quantity</span>
@@ -345,7 +410,7 @@ export function ProductActions({
       )}
 
       {/* WhatsApp: support/questions channel, not a competing checkout path. */}
-      {whatsappNumber ? (
+      {!whatsappOrdering && whatsappNumber ? (
       <button
         type="button"
         onClick={handleWhatsApp}
@@ -365,7 +430,7 @@ export function ProductActions({
         `lg:hidden` bar disappears once the desktop layout has the actions
         panel visible without scrolling.
       */}
-      {inStock && !buyButtonsVisible && (
+      {hasPrimaryAction && !buyButtonsVisible && (
         <div
           className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-border bg-card px-4 py-3 shadow-elevated lg:hidden"
           style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
@@ -373,15 +438,29 @@ export function ProductActions({
           <span className="min-w-0 flex-1 truncate text-lg font-bold text-foreground">
             {formatPrice(price)}
           </span>
-          <button
-            type="button"
-            onClick={() => handleAddToCart()}
-            disabled={adding}
-            className="flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 font-medium text-primary-foreground transition-[color,background-color,transform] duration-150 hover:bg-primary/90 active:scale-[0.98] disabled:opacity-50"
-          >
-            {justAdded ? <Check className="h-5 w-5" /> : <ShoppingCart className="h-5 w-5" />}
-            {adding ? 'Adding...' : justAdded ? 'Added' : 'Add to cart'}
-          </button>
+          {availabilityHref ? (
+            <a
+              href={availabilityHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={handleWhatsAppOrderIntent}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 font-medium text-primary-foreground hover:bg-primary/90"
+              aria-label="Order on WhatsApp"
+            >
+              <MessageCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+              Order
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => handleAddToCart()}
+              disabled={adding}
+              className="flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 font-medium text-primary-foreground transition-[color,background-color,transform] duration-150 hover:bg-primary/90 active:scale-[0.98] disabled:opacity-50"
+            >
+              {justAdded ? <Check className="h-5 w-5" /> : <ShoppingCart className="h-5 w-5" />}
+              {adding ? 'Adding...' : justAdded ? 'Added' : 'Add to cart'}
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./env": "./src/env.ts",
+    "./meta-consent": "./src/meta-consent.ts",
     "./orders": "./src/order-status.ts",
     "./delivery": "./src/delivery.ts"
   },
