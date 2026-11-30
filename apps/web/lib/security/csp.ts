@@ -44,9 +44,18 @@ export function getContentSecurityPolicy(nonce: string): string {
     "img-src 'self' data: https:",
     "font-src 'self' data:",
     `connect-src 'self'${sentryIngestHost ? ` https://${sentryIngestHost}` : ''}${metaPixelEnabled ? ' https://www.facebook.com' : ''}`,
+    // The Meta Pixel falls back to a hidden iframe + form POST to
+    // www.facebook.com when its normal beacon/fetch delivery is unavailable
+    // (common under some browser tracking-protection settings). Without an
+    // explicit frame-src, that iframe falls back to the strict default-src
+    // and is blocked; form-action needs the same host for the POST inside
+    // it. Confirmed via browser console CSP violations — the pixel script
+    // loaded and "fired" but every one of its delivery paths was silently
+    // blocked until both of these were added.
+    `frame-src 'self'${metaPixelEnabled ? ' https://www.facebook.com' : ''}`,
     "frame-ancestors 'none'",
     "base-uri 'self'",
-    "form-action 'self'",
+    `form-action 'self'${metaPixelEnabled ? ' https://www.facebook.com' : ''}`,
     "object-src 'none'",
   ].join('; ');
 }
