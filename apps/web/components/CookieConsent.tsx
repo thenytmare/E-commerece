@@ -49,7 +49,17 @@ export function CookieConsent({ preferences = false }: { preferences?: boolean }
     <div
       role="region"
       aria-label="Cookie consent"
+      // On a product page, a sticky "Order on WhatsApp" bar is also fixed
+      // to the bottom of the screen on mobile. Both being pinned to
+      // bottom-0 meant this banner, with the higher z-index, sat directly
+      // on top of that button — the one thing a shopper arriving from an
+      // ad is there to tap — and silently blocked it until the banner was
+      // dismissed. ProductActions publishes the bar's real height as
+      // --sticky-cta-bar-height while it's on screen, so this banner
+      // stacks just above it instead of covering it; elsewhere the
+      // variable is unset and this falls back to the plain bottom-0 edge.
       className="fixed inset-x-0 bottom-0 z-[100] border-t border-border bg-card px-4 py-4 shadow-elevated sm:px-6"
+      style={{ bottom: 'var(--sticky-cta-bar-height, 0px)' }}
     >
       <div className="mx-auto flex max-w-5xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">
