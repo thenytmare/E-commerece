@@ -1,41 +1,134 @@
+import type { Metadata } from 'next';
 import { ProductGrid } from '@/components/catalog/product-grid';
 import { ProductImage } from '@/components/catalog/product-image';
 import { BannerStrip } from '@/components/BannerStrip';
-import { getCatalogRepos } from '@/lib/catalog';
+import { TrustStrip } from '@/components/trust-strip';
+import { formatPrice } from '@/lib/format';
 import { getHomepageSections } from '@/lib/homepage';
-import { Button, Container, Grid, Heading, Section, Text } from '@repo/ui';
+import { getStoreSettings } from '@/lib/store';
+import { Button, Container, Heading, Section, Text } from '@repo/ui';
 import Image from 'next/image';
 import Link from 'next/link';
-import { getCachedActiveBrands, getCachedBrandBySlug, getCachedCategoryBySlug, getCachedRootCategories } from '@/lib/catalog-cache';
+import { CategoryCards, MoreCategories } from '@/components/catalog/category-cards';
+import { getCachedCategoryCards, getHomeProducts } from '@/lib/catalog-cache';
+
+/* ------------------------------------------------------------------ */
+/*  SEO: Static metadata + JSON-LD structured data                    */
+/* ------------------------------------------------------------------ */
+
+export async function generateMetadata(): Promise<Metadata> {
+  const store = await getStoreSettings();
+  const title = `${store.name} — Quality Phone Accessories in Kenya`;
+  const description =
+    'Shop premium phone cases, screen protectors, chargers, earphones and accessories. ' +
+    'Fast delivery across Kenya. Affordable prices, trusted quality.';
+
+  return {
+    title,
+    description,
+    keywords: [
+      'phone accessories Kenya',
+      'phone cases Nairobi',
+      'screen protectors Kenya',
+      'chargers Kenya',
+      'earphones Kenya',
+      'affordable phone accessories',
+      'buy phone accessories online Kenya',
+      store.name,
+    ],
+    openGraph: {
+      title,
+      description,
+      type: 'website',
+      locale: 'en_KE',
+      siteName: store.name,
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+    },
+    alternates: {
+      canonical: 'https://primeaccessorieskenya.store',
+    },
+  };
+}
+
+function JsonLd({ store }: { store: { name: string; phone: string; email: string } }) {
+  const data = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Organization',
+      name: store.name,
+      url: 'https://primeaccessorieskenya.store',
+      contactPoint: {
+        '@type': 'ContactPoint',
+        telephone: store.phone,
+        email: store.email,
+        contactType: 'customer service',
+        areaServed: 'KE',
+        availableLanguage: ['en', 'sw'],
+      },
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: store.name,
+      url: 'https://primeaccessorieskenya.store',
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: 'https://primeaccessorieskenya.store/products?q={search_term_string}',
+        'query-input': 'required name=search_term_string',
+      },
+    },
+  ];
+
+  return (
+    <script
+      type="application/ld+json"
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+    />
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Homepage                                                          */
+/* ------------------------------------------------------------------ */
 
 export default async function HomePage() {
-  const repos = getCatalogRepos();
   const sections = await getHomepageSections();
+  const store = await getStoreSettings();
 
-  const [categories, featured, newArrivals, bestSellers] = await Promise.all([
-    sections.featuredCategories.enabled ? getCachedRootCategories() : Promise.resolve([]),
-    sections.featuredProducts.enabled
-      ? repos.product.findMany({ isFeatured: true, isActive: true, limit: 4 })
-      : Promise.resolve(null),
-    sections.newArrivals.enabled
-      ? repos.product.findMany({ isActive: true, limit: 4 })
-      : Promise.resolve(null),
-    sections.bestSellers.enabled ? repos.product.findBestSelling(4) : Promise.resolve(null),
+  const [categories, { featured, newArrivals, bestSellers }] = await Promise.all([
+    sections.featuredCategories.enabled
+      ? getCachedCategoryCards()
+      : Promise.resolve([]),
+    getHomeProducts({
+      featured: sections.featuredProducts.enabled,
+      newArrivals: sections.newArrivals.enabled,
+      bestSellers: sections.bestSellers.enabled,
+    }),
   ]);
 
-  // What most shoppers actually see first when the hero has no admin-set
-  // image: real stock, not a placeholder. Featured stock wins if curated;
-  // new arrivals otherwise.
-  const heroProducts = (featured?.items ?? newArrivals?.items ?? []).slice(0, 3);
+  const HOME_TILES = 5;
+  const picked = categories.filter((category) => category.isFeatured);
+  const homeTiles = (picked.length > 0 ? picked : categories).slice(0, HOME_TILES);
+  const tileIds = new Set(homeTiles.map((category) => category.id));
+  const otherCategories = categories.filter((category) => !tileIds.has(category.id));
+
+  const spotlight = (featured ?? newArrivals ?? [])[0];
 
   return (
     <main>
+      <JsonLd store={store} />
+
+      {/* ---- Hero ---- */}
       {sections.hero.enabled && (
-        <Section spacing="lg" className="border-b border-border bg-card">
+        <Section spacing="lg" className="overflow-hidden border-b border-border bg-card">
           <Container>
             <div className="grid items-center gap-10 lg:grid-cols-[3fr_2fr] lg:gap-16">
               <div className="max-w-xl">
-                <Heading as="h1" size="2xl" className="mb-5">
+                <Heading as="h1" size="xl" className="mb-5">
                   {sections.hero.title}
                 </Heading>
                 <Text variant="lead" className="mb-8 max-w-md">
@@ -64,116 +157,128 @@ export default async function HomePage() {
                     priority
                   />
                 </div>
-              ) : heroProducts.length > 0 ? (
-                <div className="relative hidden h-80 lg:block" aria-hidden="true">
-                  <div className="absolute inset-0 rounded-lg bg-primary/10" />
-                  {heroProducts.map((product, index) => {
-                    const offsets = [
-                      'left-6 top-4 w-40 rotate-[-4deg]',
-                      'left-40 top-16 w-44 rotate-[3deg]',
-                      'left-[15.5rem] top-2 w-36 rotate-[-2deg]',
-                    ];
-                    return (
-                      <div
-                        key={product.id}
-                        className={`absolute overflow-hidden rounded-lg border border-border shadow-elevated ${offsets[index]}`}
-                      >
-                        <ProductImage
-                          src={product.images[0]?.url}
-                          alt={product.name}
-                          priority={index === 0}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
+              ) : spotlight ? (
+                <Link
+                  href={`/products/${spotlight.slug}`}
+                  className="group hidden justify-self-end lg:block lg:w-full lg:max-w-sm"
+                >
+                  <div className="overflow-hidden rounded-2xl bg-muted">
+                    <ProductImage
+                      src={spotlight.images[0]?.url}
+                      alt={spotlight.name}
+                      priority
+                    />
+                  </div>
+                  <div className="mt-3 flex items-baseline justify-between gap-4">
+                    <span className="line-clamp-1 font-medium group-hover:underline">
+                      {spotlight.name}
+                    </span>
+                    <span className="shrink-0 text-sm text-muted-foreground">
+                      {formatPrice(spotlight.variants[0]?.price ?? spotlight.basePrice)}
+                    </span>
+                  </div>
+                </Link>
               ) : null}
             </div>
           </Container>
         </Section>
       )}
 
+      {/* ---- Value proposition strip ---- */}
+      <TrustStrip />
+
+      {/* ---- Promotional banners ---- */}
       <BannerStrip position="homepage" />
 
+      {/* ---- Shop by Category (image tiles) ---- */}
       {sections.featuredCategories.enabled && categories.length > 0 && (
         <Section>
           <Container>
             <Heading size="lg" className="mb-6">
               Shop by Category
             </Heading>
-            {/* CategoryNav's pill-filter pattern belongs on listing pages where it
-                tracks an active category; here it only duplicated the card grid
-                below with the same destinations, so this section keeps one. */}
-            <Grid cols={4} gap="md">
-              {categories.map((category) => (
-                <Link
-                  key={category.id}
-                  href={`/categories/${category.slug}`}
-                  className="group rounded-xl border border-border bg-card p-6 text-center shadow-soft transition-shadow hover:shadow-md"
-                >
-                  <Heading as="h3" size="xs" className="group-hover:text-primary">
-                    {category.name}
-                  </Heading>
-                </Link>
-              ))}
-            </Grid>
-          </Container>
-        </Section>
-      )}
-
-      {sections.featuredProducts.enabled && featured && (
-        <Section className="bg-muted/30">
-          <Container>
-            <div className="mb-8 flex items-end justify-between gap-4">
-              <div>
-                <Heading size="lg" className="mb-2">
-                  Featured Products
-                </Heading>
-                <Text variant="muted">Hand-picked deals on premium gear</Text>
-              </div>
-              <Button variant="outline" asChild>
-                <Link href="/products">View all</Link>
+            <CategoryCards categories={homeTiles} />
+            <MoreCategories categories={otherCategories} />
+            <div className="mt-8 flex justify-center">
+              <Button
+                size="lg"
+                asChild
+                className="w-full rounded-full sm:w-auto sm:px-10"
+              >
+                <Link href="/products">See all products</Link>
               </Button>
             </div>
-            <ProductGrid products={featured.items} emptyMessage="No featured products yet." />
           </Container>
         </Section>
       )}
 
-      {sections.newArrivals.enabled && newArrivals && newArrivals.items.length > 0 && (
+      {/* ---- Featured Products ---- */}
+      {sections.featuredProducts.enabled && featured && featured.length > 0 && (
         <Section>
           <Container>
-            <div className="mb-8 flex items-end justify-between gap-4">
-              <div>
-                <Heading size="lg" className="mb-2">
-                  New Arrivals
-                </Heading>
-                <Text variant="muted">The latest additions to our catalog</Text>
-              </div>
-              <Button variant="outline" asChild>
-                <Link href="/products">View all</Link>
+            <div className="mb-6 flex items-end justify-between gap-4">
+              <Heading size="lg">Featured Products</Heading>
+              <Button variant="link" asChild>
+                <Link href="/products?featured=true">View all</Link>
               </Button>
             </div>
-            <ProductGrid products={newArrivals.items} emptyMessage="" />
+            <ProductGrid products={featured} />
           </Container>
         </Section>
       )}
 
-      {sections.bestSellers.enabled && bestSellers && bestSellers.length > 0 && (
-        <Section className="bg-muted/30">
+      {/* ---- New Arrivals ---- */}
+      {sections.newArrivals.enabled && newArrivals && newArrivals.length > 0 && (
+        <Section>
           <Container>
-            <div className="mb-8 flex items-end justify-between gap-4">
-              <div>
-                <Heading size="lg" className="mb-2">
-                  Best Sellers
-                </Heading>
-                <Text variant="muted">Our customers&apos; most-purchased picks</Text>
-              </div>
-              <Button variant="outline" asChild>
-                <Link href="/products">View all</Link>
+            <div className="mb-6 flex items-end justify-between gap-4">
+              <Heading size="lg">New Arrivals</Heading>
+              <Button variant="link" asChild>
+                <Link href="/products?sort=newest">View all</Link>
               </Button>
             </div>
-            <ProductGrid products={bestSellers} emptyMessage="" />
+            <ProductGrid products={newArrivals} />
+          </Container>
+        </Section>
+      )}
+
+      {/* ---- Best Sellers ---- */}
+      {sections.bestSellers.enabled && bestSellers && bestSellers.length > 0 && (
+        <Section>
+          <Container>
+            <div className="mb-6 flex items-end justify-between gap-4">
+              <Heading size="lg">Best Sellers</Heading>
+              <Button variant="link" asChild>
+                <Link href="/products?sort=popular">Shop best sellers</Link>
+              </Button>
+            </div>
+            <ProductGrid products={bestSellers} />
+          </Container>
+        </Section>
+      )}
+
+      {/* ---- WhatsApp CTA ---- */}
+      {store.whatsappNumber && (
+        <Section className="bg-muted/50">
+          <Container>
+            <div className="mx-auto max-w-lg text-center">
+              <Heading size="md" className="mb-3">
+                Need help choosing?
+              </Heading>
+              <Text className="mb-6 text-muted-foreground">
+                Chat with us on WhatsApp for personalised recommendations and
+                quick answers.
+              </Text>
+              <Button size="lg" asChild className="rounded-full">
+                <a
+                  href={`https://wa.me/${store.whatsappNumber.replace(/[^0-9]/g, '')}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Chat on WhatsApp
+                </a>
+              </Button>
+            </div>
           </Container>
         </Section>
       )}
