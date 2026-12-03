@@ -1,18 +1,47 @@
 'use client';
 
 import { addToCartAction, type CartActionState } from '@/lib/actions/cart';
+import { trackAddToCart } from '@/lib/meta-pixel-events';
 import { Button } from '@repo/ui';
-import { useActionState } from 'react';
+import { useActionState, useEffect, useRef } from 'react';
 
 const initialState: CartActionState = {};
 
 interface AddToCartButtonProps {
   variantId: string;
   disabled?: boolean;
+  productId?: string;
+  productName?: string;
+  price?: number;
 }
 
-export function AddToCartButton({ variantId, disabled }: AddToCartButtonProps) {
+export function AddToCartButton({
+  variantId,
+  disabled,
+  productId,
+  productName,
+  price,
+}: AddToCartButtonProps) {
   const [state, action, pending] = useActionState(addToCartAction, initialState);
+  const lastTrackedStateRef = useRef<CartActionState | null>(null);
+
+  useEffect(() => {
+    if (
+      state?.success &&
+      !state.error &&
+      state !== lastTrackedStateRef.current &&
+      productId &&
+      typeof price === 'number'
+    ) {
+      lastTrackedStateRef.current = state;
+      trackAddToCart({
+        contentId: productId,
+        contentName: productName,
+        value: price,
+        quantity: 1,
+      });
+    }
+  }, [state, productId, productName, price]);
 
   return (
     <div className="space-y-2">

@@ -1,6 +1,7 @@
 'use server';
 
-import { getOrCreateActiveCart } from '@/lib/cart';
+import { resolveCart, getOrCreateActiveCart } from '@/lib/cart';
+import { getStoreSettings } from '@/lib/store';
 import { createRepositories } from '@repo/database';
 import { revalidatePath } from 'next/cache';
 
@@ -26,6 +27,9 @@ export async function addToCartAction(
   }
 
   try {
+    if ((await getStoreSettings()).orderingMode === 'whatsapp') {
+      return { error: 'Confirm availability on WhatsApp to order this item.' };
+    }
     const cart = await getOrCreateActiveCart();
     const repos = createRepositories();
     await repos.cart.addItem(cart.id, variantId, quantity);
@@ -49,8 +53,13 @@ export async function updateCartItemAction(
   }
 
   try {
+    if ((await getStoreSettings()).orderingMode === 'whatsapp') return { error: 'Your cart is saved while ordering is on WhatsApp.' };
+    const { cart } = await resolveCart();
+    if (!cart) {
+      return { error: 'Invalid cart item' };
+    }
     const repos = createRepositories();
-    await repos.cart.updateItemQuantity(cartItemId, quantity);
+    await repos.cart.updateItemQuantity(cart.id, cartItemId, quantity);
     revalidateCartPaths();
     return { success: true };
   } catch (error) {
@@ -65,8 +74,13 @@ export async function removeCartItemAction(cartItemId: string): Promise<CartActi
   }
 
   try {
+    if ((await getStoreSettings()).orderingMode === 'whatsapp') return { error: 'Your cart is saved while ordering is on WhatsApp.' };
+    const { cart } = await resolveCart();
+    if (!cart) {
+      return { error: 'Invalid cart item' };
+    }
     const repos = createRepositories();
-    await repos.cart.removeItem(cartItemId);
+    await repos.cart.removeItem(cart.id, cartItemId);
     revalidateCartPaths();
     return { success: true };
   } catch (error) {
