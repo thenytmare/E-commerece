@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { QuantitySelector } from './QuantitySelector';
-import { ShoppingCart, Zap, Check, AlertTriangle, MessageCircle } from 'lucide-react';
+import { ShoppingCart, Zap, Check, AlertTriangle, Wallet } from 'lucide-react';
+import { WhatsAppIcon } from './WhatsAppIcon';
 import type { ClientProductDetail } from '@/lib/catalog-dtos';
 import { addToCartAction } from '@/lib/actions/cart';
 import {
@@ -12,6 +13,7 @@ import {
   trackViewContent, trackVisiblePageOnce, trackWhatsAppOrderIntent,
 } from '@/lib/meta-pixel-events';
 import { captureWhatsAppOrderIntent } from '@/lib/whatsapp-order-intent-client';
+import { reportAnalyticsEvent } from '@/lib/cookie-consent';
 import { BackInStockForm } from './BackInStockForm';
 import { formatDateTime, formatPrice } from '@/lib/format';
 import { attributeName, variantLabel } from '@/lib/variant-label';
@@ -63,6 +65,13 @@ export function ProductActions({
   // buttons are out of view, so it never covers them or doubles them up.
   const buyButtonsRef = useRef<HTMLDivElement>(null);
   const [buyButtonsVisible, setBuyButtonsVisible] = useState(true);
+  // The cookie-consent banner is also fixed to the bottom of the screen and
+  // would otherwise render on top of this bar, hiding the one button most
+  // shoppers land on. Publishing this bar's own height as a CSS variable lets
+  // CookieConsent (an unrelated, site-wide component with no reference to
+  // this one) sit itself just above the bar instead of over it, without the
+  // two components needing to import or know about each other directly.
+  const stickyBarRef = useRef<HTMLDivElement>(null);
   const available = selected?.inventory
     ? Math.max(0, selected.inventory.quantity - selected.inventory.reserved)
     : 0;
@@ -79,6 +88,26 @@ export function ProductActions({
     observer.observe(element);
     return () => observer.disconnect();
   }, [whatsappOrdering, hasPrimaryAction]);
+  const stickyBarShown = hasPrimaryAction && !buyButtonsVisible;
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (!stickyBarShown || !stickyBarRef.current) {
+      root.style.removeProperty('--sticky-cta-bar-height');
+      return;
+    }
+    const bar = stickyBarRef.current;
+    const setHeight = () => root.style.setProperty('--sticky-cta-bar-height', `${bar.offsetHeight}px`);
+    setHeight();
+    // The bar's own height can change (e.g. a longer price wrapping to a
+    // second line on a very narrow phone), so keep the variable in sync
+    // rather than measuring once at mount.
+    const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(setHeight);
+    resizeObserver?.observe(bar);
+    return () => {
+      resizeObserver?.disconnect();
+      root.style.removeProperty('--sticky-cta-bar-height');
+    };
+  }, [stickyBarShown]);
   const [cartError, setCartError] = useState<string | null>(null);
   const router = useRouter();
 
@@ -100,6 +129,16 @@ export function ProductActions({
   // switch — keeps the event count meaningful.
   useEffect(() => {
     return trackVisiblePageOnce(() => trackViewContent({ contentId: product.id, contentName: product.name, value: price }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product.id]);
+
+  // Privacy-safe aggregate counter for "product page visits" — separate from,
+  // and unconditional on, the consent-gated Meta ViewContent pixel above. No
+  // personal data is sent (see reportAnalyticsEvent); this is what lets the
+  // analytics requirement be met even for visitors who declined or ignored
+  // the cookie banner.
+  useEffect(() => {
+    reportAnalyticsEvent('product_page_visit');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product.id]);
 
@@ -329,10 +368,36 @@ export function ProductActions({
         )}
       </div>
 
+      {/* Low-stock urgency, sourced from the same inventory count the
+          non-WhatsApp stock line uses elsewhere — never a fabricated number.
+          Only appears when stock is genuinely low, so it stays credible. */}
+      {whatsappOrdering && available > 0 && available <= 5 && (
+        <div className="flex w-fit items-center gap-2 rounded-full bg-amber-500/10 px-3 py-1.5">
+          <span className="relative flex h-2 w-2 shrink-0">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-500 opacity-75" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-500" />
+          </span>
+          <span className="text-sm font-semibold text-amber-700 dark:text-amber-400">
+            Only {available} left in stock
+          </span>
+        </div>
+      )}
+
+      {/* Payment reassurance, right beside the price and button — not just
+          lower down in ProductAssurances — since this is exactly where a
+          hesitant shopper is deciding whether to commit. Wording matches
+          the Shipping/Returns pages and ProductAssurances; change together. */}
+      {whatsappOrdering && (
+        <div className="flex w-fit items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-3 py-1.5 text-sm font-medium text-foreground">
+          <Wallet className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          Pay by M-Pesa, or cash on delivery in Nairobi
+        </div>
+      )}
+
       {whatsappOrdering ? (
         <div ref={buyButtonsRef} className="space-y-2">
           <p className="text-sm text-muted-foreground">
-            Stock moves fast. Confirm availability before ordering.
+            We&apos;ll confirm your order details with you on WhatsApp.
           </p>
           {availabilityHref && (
             <a
@@ -342,7 +407,7 @@ export function ProductActions({
               onClick={handleWhatsAppOrderIntent}
               className="flex min-h-12 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-center font-semibold text-primary-foreground hover:bg-primary/90"
             >
-              <MessageCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <WhatsAppIcon className="h-5 w-5 shrink-0" />
               Order on WhatsApp
             </a>
           )}
@@ -430,8 +495,9 @@ export function ProductActions({
         `lg:hidden` bar disappears once the desktop layout has the actions
         panel visible without scrolling.
       */}
-      {hasPrimaryAction && !buyButtonsVisible && (
+      {stickyBarShown && (
         <div
+          ref={stickyBarRef}
           className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-border bg-card px-4 py-3 shadow-elevated lg:hidden"
           style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
         >
@@ -444,11 +510,11 @@ export function ProductActions({
               target="_blank"
               rel="noopener noreferrer"
               onClick={handleWhatsAppOrderIntent}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 font-medium text-primary-foreground hover:bg-primary/90"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-primary px-4 py-2 font-medium text-primary-foreground hover:bg-primary/90"
               aria-label="Order on WhatsApp"
             >
-              <MessageCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
-              Order
+              <WhatsAppIcon className="h-5 w-5 shrink-0" />
+              Order on WhatsApp
             </a>
           ) : (
             <button

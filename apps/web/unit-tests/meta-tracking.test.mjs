@@ -79,11 +79,17 @@ describe('Meta Pixel client helpers (AddToCart & ViewContent)', () => {
     cleanup();
   });
 
-  it('stops dispatch when an already initialized Pixel loses consent', async () => {
-    window.localStorage.getItem = () => 'declined';
-    const { trackSearch } = await import('@/lib/meta-pixel-events');
+  it('holds an event fired before the Pixel loads and sends it once, when the Pixel is ready', async () => {
+    const events = new EventTarget();
+    vi.stubGlobal('window', Object.assign(events, { localStorage: createMemoryStorage() }));
+    const { trackSearch, PIXEL_READY_EVENT } = await import('@/lib/meta-pixel-events');
     trackSearch('earbuds');
     expect(fbqSpy).not.toHaveBeenCalled();
+    window.fbq = fbqSpy;
+    events.dispatchEvent(new Event(PIXEL_READY_EVENT));
+    events.dispatchEvent(new Event(PIXEL_READY_EVENT));
+    expect(fbqSpy).toHaveBeenCalledTimes(1);
+    expect(fbqSpy).toHaveBeenCalledWith('track', 'Search', { search_string: 'earbuds' });
   });
 
   it('does not fire AddToCart when the cart action fails', async () => {

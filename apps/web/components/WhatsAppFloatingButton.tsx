@@ -19,7 +19,14 @@ export function WhatsAppFloatingButton({
     return () => clearTimeout(timer);
   }, []);
 
-  const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(message)}`;
+  // wa.me needs digits only: "+254 712 345 678" or "0712345678" would
+  // otherwise give a broken link. A local 07/01 number gets Kenya's 254.
+  const digits = phoneNumber.replace(/\D/g, '');
+  const waNumber = digits.length === 10 && digits.startsWith('0') ? `254${digits.slice(1)}` : digits;
+
+  if (!waNumber) return null;
+
+  const whatsappUrl = `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`;
 
   return (
     <a

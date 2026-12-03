@@ -1,4 +1,3 @@
-import { CookieConsent } from '@/components/CookieConsent';
 import { PolicyPage } from '@/components/policy-page';
 import { getStoreSettings } from '@/lib/store';
 import type { Metadata } from 'next';
@@ -29,8 +28,7 @@ export default async function PrivacyPage() {
           <li>
             Pseudonymous usage data about how the site is browsed: a randomly generated browser
             identifier lets us recognise repeat visits from the same browser, but it is not
-            linked to your name or account. We only collect this if you accept tracking when
-            asked, and you can decline.
+            linked to your name or account. We collect this when you visit the site.
           </li>
         </ul>
         <p>
@@ -49,17 +47,17 @@ export default async function PrivacyPage() {
       <section className="space-y-3">
         <h2>Who we share it with</h2>
         <p>
-          We share order details with delivery couriers and payment providers. If you accept
-          advertising measurement, we share shopping events with Meta, including products,
-          order value, browser and ad click identifiers, IP address and browser information.
-          We send hashed email, phone, name and account identifiers so Meta can match a
-          confirmed purchase to an ad. Your choice at checkout applies to that order.
+          We share order details with delivery couriers and payment providers. To measure our
+          adverts, we share shopping events with Meta, including products, order value,
+          browser and ad click identifiers, IP address and browser information. We send
+          hashed email, phone, name and account identifiers so Meta can match a confirmed
+          purchase to an ad. To ask us to stop sharing your data with Meta, contact us using
+          the details below.
         </p>
       </section>
 
       <section className="space-y-3">
         <h2>Your rights</h2>
-        <CookieConsent preferences />
         <p>
           You can ask us for a copy of the information we hold about you, ask us to correct it, or
           ask us to delete your account. Note that we keep order records where the law requires it,

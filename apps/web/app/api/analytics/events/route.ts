@@ -2,6 +2,17 @@ import { NextResponse } from 'next/server';
 import { createRepositories } from '@repo/database';
 import { clientIdentifier, rateLimit } from '@/lib/rate-limit';
 
+/** Mirrors AnalyticsRepository's own allowlist; `page_view` is the default
+ * so existing callers (StorefrontTracker) that never send `type` keep
+ * working unchanged. */
+const ALLOWED_EVENT_TYPES = new Set([
+  'page_view',
+  'consent_banner_shown',
+  'consent_accept',
+  'consent_reject',
+  'product_page_visit',
+]);
+
 export async function POST(request: Request) {
   // visitorId is generated in the browser and freely re-rollable, so the limit
   // is keyed on the client address instead. Without it a trivial loop could
@@ -16,7 +27,8 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { visitorId, path } = await request.json();
+    const { visitorId, path, type } = await request.json();
+    const eventType = typeof type === 'string' && ALLOWED_EVENT_TYPES.has(type) ? type : 'page_view';
     if (
       typeof visitorId !== 'string' ||
       visitorId.length < 8 ||
@@ -28,7 +40,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Invalid analytics event' }, { status: 400 });
     }
 
-    await createRepositories().analytics.recordPageView(visitorId, path);
+    const analytics = createRepositories().analytics;
+    if (eventType === 'page_view') {
+      await analytics.recordPageView(visitorId, path);
+    } else {
+      await analytics.recordEvent(visitorId, path, eventType);
+    }
     return new NextResponse(null, { status: 204 });
   } catch {
     return NextResponse.json({ error: 'Unable to record analytics event' }, { status: 400 });

@@ -3,7 +3,6 @@ import { SiteFooter } from '@/components/site-footer';
 import { StorefrontTracker } from '@/components/analytics/StorefrontTracker';
 import { MetaPixel } from '@/components/analytics/MetaPixel';
 import { AnnouncementBar } from '@/components/AnnouncementBar';
-import { CookieConsent } from '@/components/CookieConsent';
 import { WhatsAppFloatingButton } from '@/components/WhatsAppFloatingButton';
 import { getStoreSettings } from '@/lib/store';
 
@@ -26,7 +25,6 @@ export default async function StorefrontLayout({ children }: { children: React.R
         {children}
       </div>
       <SiteFooter />
-      <CookieConsent />
       <WhatsAppFloatingButton phoneNumber={store.whatsappNumber} />
     </div>
   );

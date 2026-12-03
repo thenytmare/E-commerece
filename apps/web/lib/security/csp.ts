@@ -24,6 +24,13 @@ export function getContentSecurityPolicy(nonce: string): string {
   // NEXT_PUBLIC_ vars are plain env vars on the server too, so this check
   // works here even though the Meta Pixel itself only runs in the browser.
   const metaPixelEnabled = Boolean(process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim());
+  // The pixel's settings in Meta Events Manager link it to a Conversions API
+  // Gateway (Meta calls it "openbridge"). fbevents.js then also POSTs every
+  // event to these two hosts (main + fallback). Seen blocked in the browser
+  // console on 3 Dec 2026. If the gateway is removed or moved in Events
+  // Manager, update or delete these.
+  const metaGatewayHosts =
+    ' https://9g-ac6a647e3798428284c03f22dad79a04.ecs.us-east-1.on.aws https://snofje0za8n8.cloud.run';
 
   // Mirrors the same derivation next.config.ts used to do for its (now
   // removed) static CSP header — see that file's `sentryIngestHost` comment
@@ -43,7 +50,7 @@ export function getContentSecurityPolicy(nonce: string): string {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https:",
     "font-src 'self' data:",
-    `connect-src 'self'${sentryIngestHost ? ` https://${sentryIngestHost}` : ''}${metaPixelEnabled ? ' https://www.facebook.com' : ''}`,
+    `connect-src 'self'${sentryIngestHost ? ` https://${sentryIngestHost}` : ''}${metaPixelEnabled ? ` https://www.facebook.com${metaGatewayHosts}` : ''}`,
     // The Meta Pixel falls back to a hidden iframe + form POST to
     // www.facebook.com when its normal beacon/fetch delivery is unavailable
     // (common under some browser tracking-protection settings). Without an
